@@ -4,6 +4,7 @@ import math
 import warnings
 from scipy import signal
 from .constants import *
+from .diagnostics_meteorology import calc_windDirection
 
 #os.chdir("./Reddy4py/")
 #from auxillary import *
@@ -14,39 +15,93 @@ from .constants import *
 
 #' Despiking
 #'
-#'@description Applies (up to) three despiking methods based on pre-defined thresholds
+#'@description Applies (up to) three despiking methods based on (1) pre-defined thresholds, (2) median absolute deviation (MAD) test and (3) skewness and kurtosis
 #'@param ts timeseries that shall be despiked
-#'@param thresholds vector with two elements representing lower and upper bounds for despiking (pre-defined thresholds)
+#'@param thresholds sequence with two elements representing lower and upper bounds for despiking (pre-defined thresholds), \code{np.nan} (or \code{None}) means that the respective bound is not used
+#'@param mad_factor factor for the MAD test, default \code{mad_factor = 10}
+#'@param threshold_skewness threshold for skewness test, default \code{threshold_skewness = 2}
+#'@param threshold_kurtosis threshold for kurtosis test, default \code{threshold_kurtosis = 8}
+#'@param remove_block logical, should the entire time series be set to \code{np.nan} if the skewness/kurtosis test fails? default \code{True}; if \code{False} the data are kept and only a message is given (the point-wise tests (1) and (2) are applied anyway)
+#'@param threshold_low,threshold_up only for backwards compatibility: the call \code{despiking(ts,low,up)} (or with these keywords) applies only the range check (1) (values below \code{low} or above \code{up} are set to \code{np.nan}); the tests (2) and (3) are skipped
 #'
-#'@return despiked timeseries
+#'@return despiked timeseries (numpy array of floats, same length as \code{ts})
 #'@export
 #'
 #'@examples
-#'set.seed(5)
-#'ts1=rnorm(100)
-#'despiking(ts1,thresholds=c(-1,1))
+#'rng=np.random.default_rng(5)
+#'ts1=rng.normal(size=100)
+#'despiking(ts1,thresholds=(-1,1))
 #'
-#'ts2=rexp(1000)
+#'ts2=rng.exponential(size=1000)
 #'despiking(ts2)
 #'
-def despiking(ts,threshold_low,threshold_up):
-    vec=np.where(ts<threshold_low,np.nan,ts)
-    vec=np.where(vec>threshold_up,np.nan,vec)
-    return vec
+def despiking(ts,thresholds=(np.nan,np.nan),mad_factor=10,threshold_skewness=2,threshold_kurtosis=8,remove_block=True,
+              threshold_low=None,threshold_up=None):
+    ts=np.array(ts,dtype=float,copy=True)
+    if thresholds is None:
+        thresholds=(np.nan,np.nan)
+    #backwards compatible range check despiking(ts,low,up)
+    if np.ndim(thresholds)==0 or threshold_low is not None or threshold_up is not None:
+        low=threshold_low if threshold_low is not None else thresholds
+        up=threshold_up if threshold_up is not None else mad_factor
+        vec=np.where(ts<low,np.nan,ts)
+        return np.where(vec>up,np.nan,vec)
+    if len(thresholds)!=2:
+        raise ValueError("thresholds has to be a sequence of length 2.")
+    low,up=[np.nan if t is None else t for t in thresholds]
+    with np.errstate(invalid="ignore",divide="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore",RuntimeWarning)
+        #despiking based on predefined limits (NaN stays NaN)
+        if not np.isnan(low):
+            ts[~(ts>low)]=np.nan
+        if not np.isnan(up):
+            ts[~(ts<up)]=np.nan
+        #despiking based on median absolute deviation test
+        if np.any(~np.isnan(ts)):
+            med=np.nanmedian(ts)
+            mad=np.nanmedian(np.abs(ts-med))
+            ts[~(np.abs(ts-med)<=mad_factor*mad)]=np.nan
+        #despiking based on skewness and kurtosis for entire block
+        ok=~np.isnan(ts)
+        seriesLDT=ts.copy()
+        if ok.sum()>=3: #NaN-safe linear detrending to eliminate trends (departures from stationarity) -> would influence higher moments
+            idx=np.arange(1,len(ts)+1,dtype=float)
+            coef=np.polyfit(idx[ok],ts[ok],1)
+            seriesLDT[ok]=ts[ok]-np.polyval(coef,idx[ok])
+        if ok.sum()>=2:
+            sd=np.std(seriesLDT[ok],ddof=1)
+            skewness=np.mean(seriesLDT[ok]**3)/sd**3
+            kurtosis=np.mean(seriesLDT[ok]**4)/sd**4
+        else:
+            skewness=np.nan
+            kurtosis=np.nan
+        pass_test=bool(abs(skewness)<threshold_skewness and kurtosis<threshold_kurtosis) #NaN -> False
+        if not pass_test:
+            if remove_block:
+                ts[:]=np.nan
+            else:
+                print("The skewness/kurtosis test failed, the data are kept (remove_block=False).")
+    return ts
 
 #' Count spikes
 #'
 #'@description Counts spikes in timeseries
 #'
 #'@param ts time series
-#'@param thresholds vector with lower and upper threshold, e.g. c(0,10)
+#'@param thresholds sequence with lower and upper threshold, e.g. (0,10), \code{np.nan} (or \code{None}) means that the respective bound is not used. For backwards compatibility also \code{count_spikes(ts,low,up)} is possible.
+#'@param threshold_up only for the backwards compatible call \code{count_spikes(ts,low,up)}
 #'
-#'@return number of spikes in timeseries (i.e. values lower than lower threshold and higher than upper threshold)
+#'@return number of spikes in timeseries (i.e. values lower than lower threshold and higher than upper threshold, NaN values are ignored)
 #'@export
 #'
-def count_spikes(ts,threshold_low,threshold_up):
-    nr_spikes = np.sum(ts<threshold_low) + np.sum(ts>threshold_up)
-    return nr_spikes
+def count_spikes(ts,thresholds=(np.nan,np.nan),threshold_up=None):
+    if threshold_up is not None:
+        thresholds=(thresholds,threshold_up)
+    low,up=[np.nan if t is None else t for t in thresholds]
+    ts=np.asarray(ts,dtype=float)
+    below=(ts<low) if not np.isnan(low) else np.zeros(ts.shape,dtype=bool)
+    above=(ts>up) if not np.isnan(up) else np.zeros(ts.shape,dtype=bool)
+    return int(np.sum(below|above))
 
 #' Amplitude resolution
 #'
@@ -106,6 +161,55 @@ def rotate_double(u,v,w):
     v2=v1
     w2=-u1*np.sin(phi)+w1*np.cos(phi)
     return u2, smaller_than_machine_epsilon(v2), smaller_than_machine_epsilon(w2), (theta*180/np.pi+360)%360, (phi*180/np.pi+360)%360
+
+#' Planar fit rotation
+#'
+#'@description Planar fit rotation (i.e., sonic coordinate system will be aligned with the mean streamlines resulting in vanishing of w_mean)
+#'@param u u-wind (levelled sonic) [m/s]
+#'@param v v-wind (levelled sonic) [m/s]
+#'@param w w-wind (levelled sonic) [m/s]
+#'@param bias a three-dimensional correction vector containing the offsets of u-, v-, w-wind [m/s]
+#'
+#'@return tuple (u, v, w, alpha, beta, gamma, c3): u, v, w after planar fit rotation [m/s], the rotation angles alpha, beta and gamma [deg] and the fitted offset c3 [m/s] (regression w = c3 + b1*u + b2*v; rows with NaN are ignored in the fit)
+#'@export
+#'
+#'@examples
+#'rng=np.random.default_rng(1)
+#'u=rng.normal(size=1000)
+#'v=rng.normal(size=1000)
+#'w=rng.normal(size=1000)
+#'wind_rotated=rotate_planar(u,v,w) #for planar fit a timeseries is required
+#'
+def rotate_planar(u,v,w,bias=(0,0,0)):
+    u=np.asarray(u,dtype=float)
+    v=np.asarray(v,dtype=float)
+    w=np.asarray(w,dtype=float)
+    if len(u)!=len(v) or len(u)!=len(w):
+        raise ValueError("u, v, w have to be of same length.")
+    #linear regression
+    ok=np.isfinite(u)&np.isfinite(v)&np.isfinite(w)
+    X=np.column_stack([np.ones(ok.sum()),u[ok],v[ok]])
+    c3,b1,b2=np.linalg.lstsq(X,w[ok],rcond=None)[0]
+    #angles
+    alpha=np.arctan(-b1)
+    beta=np.arctan(b2)
+    sin_alpha=-b1/np.sqrt(1+b1**2)
+    cos_alpha=1/np.sqrt(1+b1**2)
+    sin_beta=b2/np.sqrt(1+b2**2)
+    cos_beta=1/np.sqrt(1+b2**2)
+    #rotation matrix P
+    P=np.array([[cos_alpha,sin_alpha*sin_beta,-sin_alpha*cos_beta],
+                [0,cos_beta,sin_beta],
+                [sin_alpha,-sin_beta*cos_alpha,cos_alpha*cos_beta]])
+    ub,vb,wb=u-bias[0],v-bias[1],w-bias[2]
+    upf=P[0,0]*ub+P[0,1]*vb+P[0,2]*wb
+    vpf=P[1,0]*ub+P[1,1]*vb+P[1,2]*wb
+    wpf=P[2,0]*ub+P[2,1]*vb+P[2,2]*wb
+    #gamma angle for rotation around z-axis
+    gamma=math.atan2(np.nanmean(vpf),np.nanmean(upf))
+    ur=upf*np.cos(gamma)+vpf*np.sin(gamma)
+    vr=-upf*np.sin(gamma)+vpf*np.cos(gamma)
+    return ur, vr, wpf, (alpha*180/np.pi+360)%360, (beta*180/np.pi+360)%360, (gamma*180/np.pi+360)%360, c3
 
 #' Unit conversion of "parts-per" (molar mixing ratio) to density (for closed-path gas analyzer)
 #'
@@ -259,6 +363,42 @@ def flag_w(w,thresholds_w=[0.1,0.15]):
     return(flag)
 
 
+
+#' Flow Distortion Flag and Wind Constancy Ratio
+#'
+#'@description Flow Distortion Flag according to Mauder et al., 2013: Wind coming from (pre-defined) directions blocked by the measurement device is flagged with 2 (for wind speeds greater than 0.1 assuming that during calm wind the wind direction is not well-defined). The wind constancy ratio is calculated to quantify the variability of horizontal wind direction according to Mahrt, 1999.
+#'@param u u-wind (levelled sonic) [m/s]
+#'@param v v-wind (levelled sonic) [m/s]
+#'@param dir_blocked sequence containing the lower and upper bound of the blocked wind sector in degrees (e.g., \code{dir_blocked = (30,60)})
+#'@param threshold_cr threshold for constancy ratio (default \code{threshold_cr = 0.9}, may be adapted to used data set)
+#'
+#'@return distortion flags (0: in full agreement with the criterion ... 2: does not fulfill the criterion)
+#'@export
+#'
+#'@examples
+#'flag_distortion(1,1,dir_blocked=(30,60))
+#'flag_distortion(1,1,dir_blocked=(180,360))
+#'
+def flag_distortion(u,v,dir_blocked,threshold_cr=0.9):
+    u=np.atleast_1d(np.asarray(u,dtype=float))
+    v=np.atleast_1d(np.asarray(v,dtype=float))
+    if len(u)!=len(v):
+        raise ValueError("u and v have to be of equal length.")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore",RuntimeWarning)
+        u_mean=np.nanmean(u)
+        v_mean=np.nanmean(v)
+        #horizontal wind speed
+        ws=np.sqrt(u_mean**2+v_mean**2)
+        #constancy ratio cr
+        cr=ws/np.nanmean(np.sqrt(u**2+v**2))
+    #flow distortion flag considering cr
+    if not np.isnan(ws) and not np.isnan(cr):
+        if ws>0.1 and cr>threshold_cr:
+            wd=calc_windDirection(u_mean,v_mean) #direction of the mean wind
+            return 2 if (wd>=dir_blocked[0] and wd<=dir_blocked[1]) else 0
+        return 0
+    return 2
 
 #' Integral Turbulence Characteristics Flag 
 #'
@@ -563,3 +703,37 @@ def calc_cov(x,y,maxlag=120):
         "lag": mat["lag"]
     }
 
+
+#' Response-time correction factor (spectral correction)
+#'
+#'@description Calculates the response-time correction factor from cospectrum, e.g. Peltola et al., 2021
+#'@param cospectrum cospectrum
+#'@param freq frequency [Hz], corresponding to the cospectrum, i.e. same length
+#'@param tau response time of the instrument [s] (has to be determined first by comparison with another instrument, that samples faster)
+#'
+#'@return response-time correction factor (which then can be used to correct the covariance and fluxes by multiplication)
+#'@export
+#'
+def RTcorrection(cospectrum,freq,tau=1):
+    cospectrum=np.asarray(cospectrum,dtype=float)
+    freq=np.asarray(freq,dtype=float)
+    tf=1+(2*np.pi*tau*freq)**2 #transfer function that accounts for high-frequency loss due to the limited response time of the instrument
+    cospectrum_cor=cospectrum*np.sqrt(tf) #note: there is a discussion whether sqrt(tf) or tf should be applied in the correction
+    return np.sum(cospectrum_cor)/np.sum(cospectrum)
+
+
+#' Linear detrending that keeps the mean
+#'
+#'@description Removes a linear trend (NaN-safe) but keeps the mean of the series, i.e. only the fluctuations are detrended (\code{scipy.signal.detrend} would also remove the mean and does not work with NaN).
+#'@param x time series
+#'@return detrended time series with unchanged mean (returned unchanged if less than 3 valid values)
+#'@export
+#'
+def detrend_keep_mean(x):
+    x=np.asarray(x,dtype=float)
+    idx=np.arange(1,len(x)+1,dtype=float)
+    ok=~np.isnan(x)
+    if ok.sum()<3:
+        return x
+    c1,c0=np.polyfit(idx[ok],x[ok],1)
+    return x-(c0+c1*idx)+np.mean(c0+c1*idx[ok])

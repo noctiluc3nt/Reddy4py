@@ -359,6 +359,23 @@ def calc_ekman_layer_depth(Km,f):
 	return(np.sqrt(2*Km/np.abs(f)))
 
 
+#' Boundary Layer Height
+#'
+#'@description Calculates boundary layer height estimate following Nieuwstadt, 1981 (valid for stable conditions only, i.e. \code{L>0})
+#'@param L Obukhov length [m] (positive, stable stratification)
+#'@param ustar friction velocity [m/s]
+#'@param f Coriolis parameter [1/s] (e.g. from \code{calc_coriolis})
+#'
+#'@return Boundary layer height estimation [m]
+#'@export
+#'
+#'@examples
+#'calc_blh(100,0.2,10**(-4))
+#'
+def calc_blh(L,ustar,f):
+	return(L/3.8*(np.sqrt(1+2.28*ustar/(f*L))-1))
+
+
 
 ### Brunt-Vaisala frequency + (bulk/flux) Richardson number
 
@@ -416,6 +433,11 @@ def calc_rif(cov_wT,cov_uw,U1,U2,dz,T_mean=None):
 	dUbar_dz=(U2-U1)/dz
 	rif=g()/T0*cov_wT/(cov_uw*dUbar_dz)
 	return rif
+
+
+#aliases with the names used in the R version
+calc_Ri=calc_ri
+calc_Rif=calc_rif
 
 
 
