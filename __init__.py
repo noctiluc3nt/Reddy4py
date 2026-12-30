@@ -1,12 +1,3 @@
-from clickhouse_driver import Client
-from datetime import datetime
-import numpy as np
-import pandas as pd
-import math
-import os
-
-os.chdir("/home/lauramack/flux-processing/Reddy4py")
-
 from .anisotropy import *
 from .auxillary import *
 from .constants import *

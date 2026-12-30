@@ -1,11 +1,13 @@
 import numpy as np
 import pandas as pd
-import os
-from scipy import signal
 import logging
 
-os.chdir("/home/lauramack/flux-processing/")
-from Reddy4py import *
+from .anisotropy import *
+from .auxillary import *
+from .constants import *
+from .diagnostics_meteorology import *
+from .diagnostics_turbulence import *
+from .ec_processing import *
 
 #from Reddy4py.anisotropy import *
 #from Reddy4py.auxillary import *
@@ -16,15 +18,22 @@ from Reddy4py import *
 
 
 def ec_processing_rt(dat,TIMESTAMP,convert_sos2Ts=True,
-                     measurement_height=4.4,do_log=True):
+                     measurement_height=4.4,do_log=True,pressure=101325,
+                     do_SNDcorrection=True,do_WPLcorrection=True,A=7/8,B=7/8):
     """
     eddy-covariance post-processing of high-frequency data from Finse 
 
     @input numpy array with columns: u-v-w-Ts-h2o-co2(-ch4) (high-frequency data from table {station}_HFData)
     @return post-processed, quality-controlled, averaged fluxes and co (for inserting back to table ch_{station}postproc)
-    
-    h2o, co2, ch4: uses molar concentrations [mol/m^3] and converted them to density [kg/m^3] by multiplying with molar mass
-    
+
+    Units (same processing as the R routine EC_processing_realtime):
+    u, v, w [m/s]; Ts [K] (or speed of sound [m/s] if convert_sos2Ts);
+    h2o: dry mole fraction [mmol/mol] and co2: dry mole fraction [umol/mol = ppm] -> no WPL correction is needed;
+    ch4 (optional): density [mg/m^3] -> WPL correction is applied (do_WPLcorrection=True).
+    Output: SH, LH [W/m^2], ET [kg/(m^2 s)], CF (CO2 flux) [umol/(m^2 s)], CH4F [mg/(m^2 s)]; means and sd of gases in input units.
+    pressure: air pressure [Pa] used for the air densities.
+    do_SNDcorrection: SND and cross-wind correction of the sensible heat flux; the Obukhov length uses the buoyancy flux
+    (cross-wind correction only, no humidity correction).
     """
     dat = np.array(dat,dtype=float,copy=True)
     if dat.shape[1] not in (6,7):
@@ -32,103 +41,66 @@ def ec_processing_rt(dat,TIMESTAMP,convert_sos2Ts=True,
     #units
     if convert_sos2Ts:
         dat[:,3]=sos2Ts(dat[:,3])
-    #dat[:,4]=ppt2rho(dat[:,4],gas="H2O") #ppt
-    #dat[:,5]=ppt2rho(dat[:,5]/1000,gas="CO2") #ppm originally
-    dat[:,4]=molarconcentration2density(dat[:,4]/1000,gas="H2O") #mmol/m^3 -> kg/m^3
-    dat[:,5]=molarconcentration2density(dat[:,5]/1000,gas="CO2")
-    #despiking + spike counting
-    nr_spikes_u=count_spikes(dat[:,0],-15,15)
-    dat[:,0]=despiking(dat[:,0],-15,15)
-    nr_spikes_v=count_spikes(dat[:,1],-15,15)
-    dat[:,1]=despiking(dat[:,1],-15,15)
-    nr_spikes_w=count_spikes(dat[:,2],-5,5)
-    dat[:,2]=despiking(dat[:,2],-5,5)
-    nr_spikes_Ts=count_spikes(dat[:,3],230,300)
-    dat[:,3]=despiking(dat[:,3],230,300)
-    nr_spikes_h2o=count_spikes(dat[:,4],0,0.05)
-    dat[:,4]=despiking(dat[:,4],0,0.05)
-    nr_spikes_co2=count_spikes(dat[:,5],0,0.005)
-    dat[:,5]=despiking(dat[:,5],0,0.005)
+    do_methane=(dat.shape[1]>6)
+    #despiking (range) + spike counting; limits as in the R routine
+    limits={0:(-15,15),1:(-15,15),2:(-4,4),3:(230,300),4:(0,70),5:(300,600),6:(0,12)}
+    nr_spikes={}
+    for i in range(dat.shape[1]):
+        nr_spikes[i]=count_spikes(dat[:,i],*limits[i])
+        dat[:,i]=despiking(dat[:,i],*limits[i])
+    nr_spikes_u,nr_spikes_v,nr_spikes_w,nr_spikes_Ts,nr_spikes_h2o,nr_spikes_co2=[nr_spikes[i] for i in range(6)]
     #amplitude resolution
-    ampl_res_u=get_amplitude_resolution(dat[:,0])
-    ampl_res_v=get_amplitude_resolution(dat[:,1])
-    ampl_res_w=get_amplitude_resolution(dat[:,2])
-    ampl_res_Ts=get_amplitude_resolution(dat[:,3])
-    ampl_res_h2o=get_amplitude_resolution(dat[:,4])
-    ampl_res_co2=get_amplitude_resolution(dat[:,5])
+    ampl_res_u,ampl_res_v,ampl_res_w,ampl_res_Ts,ampl_res_h2o,ampl_res_co2=[get_amplitude_resolution(dat[:,i]) for i in range(6)]
     #wind direction + mean
     wd_mean=calc_circular_mean(calc_windDirection(dat[:,0],dat[:,1]))
     ws_mean=np.nanmean(calc_windspeed(dat[:,0],dat[:,1]))
     #double rotation
+    w_mean_raw=np.nanmean(dat[:,2]) #mean w before rotation (after rotation it vanishes by construction)
     wind_rotated=rotate_double(dat[:,0],dat[:,1],dat[:,2])
     dat[:,0],dat[:,1],dat[:,2]=wind_rotated[0:3]
     dr_rot1=wind_rotated[3]
     dr_rot2=wind_rotated[4]
-    #if methane
-    do_methane=(dat.shape[1]>6)
-    if do_methane: 
-        dat[:,6]=molarconcentration2density(dat[:,6]/1000,gas="CH4")
-        nr_spikes_ch4=count_spikes(dat[:,6],0,3)
-        dat[:,6]=despiking(dat[:,6],0,3)
+    #means and standard deviations
+    means=np.nanmean(dat,axis=0)
+    sds=np.nanstd(dat,axis=0,ddof=1)
+    u_mean,v_mean,w_mean,Ts_mean,h2o_mean,co2_mean=means[:6]
+    u_sd,v_sd,w_sd,Ts_sd,h2o_sd,co2_sd=sds[:6]
+    if do_methane:
+        ch4_mean=means[6]
+        ch4_sd=sds[6]
+        nr_spikes_ch4=nr_spikes[6]
         ampl_res_ch4=get_amplitude_resolution(dat[:,6])
-        mask = ~np.isnan(dat[:,2]) & ~np.isnan(dat[:,6])
-        #cov_ch4w=np.cov(dat[mask,2],dat[mask,6],bias=True)[0,1]
-        cov_ch4w=calc_cov(dat[:,2],dat[:,6],maxlag=120)["cov_maximized"]
-        #eddy stats use pandas quickly
-        dat=pd.DataFrame(dat)
-        #dat=dat.asfreq(freq='200L')
-        u_mean,v_mean,w_mean,Ts_mean,h2o_mean,co2_mean,ch4_mean=dat.apply(np.nanmean)
-        u_sd,v_sd,w_sd,Ts_sd,h2o_sd,co2_sd,ch4_sd=dat.apply(np.nanstd)
-    else:
-        #eddy stats use pandas quickly
-        dat=pd.DataFrame(dat)
-        #dat=dat.asfreq(freq='200L')
-        u_mean,v_mean,w_mean,Ts_mean,h2o_mean,co2_mean=dat.apply(np.nanmean)
-        u_sd,v_sd,w_sd,Ts_sd,h2o_sd,co2_sd=dat.apply(np.nanstd)
-    #back to numpy
-    dat=np.array(dat)
-    q_mean=np.nanmean(dat[:,4])/1.225 #kg/kg
-    T_mean=Ts2T(Ts_mean,q_mean)
-    #mask = ~np.isnan(dat[:,2]) & ~np.isnan(dat[:,0])
-    #cov_uw=np.cov(dat[mask,0],dat[mask,2],bias=True)[0,1]
-    #mask = ~np.isnan(dat[:,0]) & ~np.isnan(dat[:,1])
-    #cov_uv=np.cov(dat[mask,0],dat[mask,1],bias=True)[0,1]
-    #mask = ~np.isnan(dat[:,2]) & ~np.isnan(dat[:,1])
-    #cov_vw=np.cov(dat[mask,1],dat[mask,2],bias=True)[0,1]
-    #mask = ~np.isnan(dat[:,2]) & ~np.isnan(dat[:,3])
-    #cov_wTs=np.cov(dat[mask,2],dat[mask,3],bias=True)[0,1]
-    #mask = ~np.isnan(dat[:,2]) & ~np.isnan(dat[:,4])
-    #cov_h2ow=np.cov(dat[mask,2],dat[mask,4],bias=True)[0,1]
-    #mask = ~np.isnan(dat[:,2]) & ~np.isnan(dat[:,5])
-    #cov_co2w=np.cov(dat[mask,2],dat[mask,5],bias=True)[0,1]
-    #with maximize cross-correlation
+    #covariances (pairwise complete observations; gases with maximized cross-correlation, i.e. lag-time corrected)
     cov_uw=calc_cov_pairwise_complete(dat[:,0],dat[:,2])
     cov_uv=calc_cov_pairwise_complete(dat[:,0],dat[:,1])
     cov_vw=calc_cov_pairwise_complete(dat[:,1],dat[:,2])
     cov_wTs=calc_cov_pairwise_complete(dat[:,2],dat[:,3])
     cov_h2ow=calc_cov(dat[:,2],dat[:,4],maxlag=120)["cov_maximized"]
     cov_co2w=calc_cov(dat[:,2],dat[:,5],maxlag=120)["cov_maximized"]
-    #snd correction
-    #cov_wT=SNDcorrection(Ts_mean,u_mean,v_mean,cov_uw,cov_vw,cov_wTs)
-    cov_wT=cov_wTs
-    #wpl correction
-    #cov_h2ow=WPLcorrectionH2O(cov_h2ow,cov_wTs,Ts_mean,h2o_mean)
-    #cov_co2w=WPLcorrectionCO2(cov_co2w,cov_h2ow,cov_wTs,Ts_mean,h2o_mean,co2_mean)
+    cov_ch4w=calc_cov(dat[:,2],dat[:,6],maxlag=120)["cov_maximized"] if do_methane else None
+    #fluxes: H2O, CO2 as dry mole fractions (no WPL), CH4 as density (WPL)
+    fl=calc_ec_fluxes(Ts_mean,u_mean,v_mean,cov_uw,cov_vw,cov_wTs,
+                      h2o_mean,cov_h2ow,co2_mean,cov_co2w,
+                      ch4_mean if do_methane else None,cov_ch4w,
+                      pressure=pressure,do_SNDcorrection=do_SNDcorrection,
+                      do_WPLcorrection=do_WPLcorrection,A=A,B=B)
+    T_mean=fl["Tair"]
+    sh=fl["sh"]
+    lh=fl["lh"]
+    et=fl["evap"]
+    cf=fl["co2_flux"]
+    cov_wT=fl["cov_wTb"] #buoyancy flux for the Obukhov length
     #some more internal turbulence quantities
-    sh=cov2sh(cov_wT)
-    lh=cov2lh(cov_h2ow)
-    et=lh2et(lh)
     br=calc_br(sh,lh)
-    cf=cov2cf(cov_co2w)*1000 #g/(m^2*s)
     tke=calc_tke(u_sd,v_sd,w_sd)
     ustar=calc_ustar(cov_uw,cov_vw)
     z0=ustar2z0(ustar)
     dshear=calc_dshear(cov_uw,cov_vw)
-    obukhov_length=calc_L(ustar,T_mean,cov_wT)
+    obukhov_length=calc_L(ustar,fl["Tv"],cov_wT)
     zeta=calc_zeta(measurement_height,obukhov_length)
-    flux_intermittency=calc_flux_intermittency(dat[:,3]) #intermittency in temperature
+    flux_intermittency=calc_flux_intermittency(dat[:,3]) #intermittency in temperature (NaN if the data is too short)
     #quality flags
-    qf_w=flag_w(w_mean)
+    qf_w=flag_w(w_mean_raw)
     qf_most=flag_most(w_sd,ustar,zeta)
     qf_stationarity=2
     try:
@@ -177,7 +149,7 @@ def ec_processing_rt(dat,TIMESTAMP,convert_sos2Ts=True,
     if do_methane:
         row["ch4_mean"] = ch4_mean
         row["ch4_sd"] = ch4_sd
-        row["CH4F"] = cov_ch4w
+        row["CH4F"] = fl["ch4_flux"]
         row["nr_spikes_ch4"] = nr_spikes_ch4
         row["ampl_res_ch4"] = ampl_res_ch4
     print(row)

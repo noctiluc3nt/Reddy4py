@@ -119,7 +119,7 @@ def calc_quadrant_analysis(
         ),
     }
     if plot:
-        plot_quadrant_analysis(xval,yval,**plot_kwargs)
+        plot_quadrant_analysis(xval,yval,do_normalization=False,**plot_kwargs) #data is already normalized (if requested)
         print(qa_out)
     return qa_out
 
@@ -191,7 +191,7 @@ def plot_quadrant_analysis(
             print(f"  R^2:           {r2:.4f}")
         x_line = np.linspace(np.nanmin(xval),np.nanmax(xval),200)
         y_line = a+b*x_line
-        plt.plot(x_line,y_line, color="darkred", linewidth=3)
+        plt.plot(x_line,y_line, color="darkred", linewidth=3, label="linear fit")
     else:
         if print_fit:
             print("Not enough non-NaN points for linear regression.")
@@ -201,7 +201,7 @@ def plot_quadrant_analysis(
         contours = np.asarray(contours,dtype=float)
         nc = len(contours)
         cmap = plt.get_cmap("coolwarm")
-        colors = [cmap(i/(nc-1)) for i in range(nc)]
+        colors = [cmap(i/max(nc-1,1)) for i in range(nc)]
         kde = gaussian_kde(np.vstack([x_clean,y_clean]))
         xmin, xmax = np.nanmin(x_clean),np.nanmax(x_clean)
         ymin, ymax = np.nanmin(y_clean),np.nanmax(y_clean)
@@ -214,12 +214,14 @@ def plot_quadrant_analysis(
         plt.contour(xx,yy,zz,levels=contours,colors=colors,linewidths=1)
     xs = np.linspace(-10,10,400)
     xs = xs[xs!=0.0]
-    for h in hole_sizes:
+    for ih, h in enumerate(hole_sizes):
         ys_pos = h/xs
         ys_neg = -h/xs
-        plt.plot(xs,ys_pos,color="black",linestyle="--",linewidth=1)
+        plt.plot(xs,ys_pos,color="black",linestyle="--",linewidth=1,label="hyperbolic holes" if ih==0 else None)
         plt.plot(xs,ys_neg,color="black",linestyle="--",linewidth=1)
-    plt.legend(["linear fit","hyperbolic holes"],loc="lower left")
+    plt.xlim(-4,4)
+    plt.ylim(-4,4)
+    plt.legend(loc="lower left")
     plt.xlabel("x")
     plt.ylabel("y")
     plt.title("Quadrant Analysis")

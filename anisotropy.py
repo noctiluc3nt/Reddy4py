@@ -21,14 +21,14 @@ import warnings
 def calc_anisotropy(a11, a12, a13, a22, a23, a33):
     #if len(set(map(len, [a11, a12, a13, a22, a23, a33]))) > 1:
     #    warnings.warn("The given elements of the Reynolds stress tensor are not of equal length.")
-    n=1 #this version for scalar inputs only
+    #this version for scalar inputs only
     #unit matrix / Kronecker delta
     delta = np.eye(3)  
     #initialize
-    eta = np.full(n,np.nan)
-    xi = np.full(n,np.nan)
-    xb = np.full(n,np.nan)
-    yb = np.full(n,np.nan)
+    eta = np.nan
+    xi = np.nan
+    xb = np.nan
+    yb = np.nan
     evals_ = np.array([np.nan, np.nan, np.nan])
     evecs_ = np.full((3, 3), np.nan)
     #symmetry
@@ -44,7 +44,7 @@ def calc_anisotropy(a11, a12, a13, a22, a23, a33):
         if np.sum(np.diag(rey)) != 0:
             B=rey/np.sum(np.diag(rey))-1/3*delta
             #diagonalize the anisotropy matrix (calculate the eigenvalues)
-            evals_, evecs_ = np.linalg.eig(B) #invariant analysis
+            evals_, evecs_ = np.linalg.eigh(B) #invariant analysis (B is real symmetric, so the eigenvalues are real)
             evs_sort=np.sort(evals_)[::-1]
             eta=(1/3*(evs_sort[0]**2+evs_sort[0]*evs_sort[1]+evs_sort[1]**2))**(1/2)
             dummyX=evs_sort[0]*evs_sort[1]*(evs_sort[0]+evs_sort[1])

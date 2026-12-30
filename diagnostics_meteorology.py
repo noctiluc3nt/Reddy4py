@@ -1,9 +1,7 @@
 import numpy as np
 import pandas as pd
 
-import os
-os.chdir("/home/lauramack/flux-processing/")
-from Reddy4py import *
+from .constants import *
 
 #import os
 #os.chdir("/home/lauramack/clickhouse-db-data-processing/Reddy4py")
@@ -34,7 +32,7 @@ def calc_satvaporpressure(temp):
 
 #' Vapor pressure deficit (VPD)
 #'
-#'@description Calculates vapor pressure deficit (VPD) from temperature and relative humidity using Arrhenius formula
+#'@description Calculates vapor pressure deficit (VPD) from temperature and relative humidity using the Hyland and Wexler (1983) formula
 #'@param temp temperature [K]
 #'@param rh relative humidity [percent]
 #'@return VPD, vapor pressure deficit [Pa]
@@ -44,14 +42,13 @@ def calc_satvaporpressure(temp):
 #'calc_vpd(273,70)
 #'
 def calc_vpd(temp,rh):
-    #calculate saturation pressure here using Arrhenius formula
-    a=-1.0440397*10**4
-    b=-11.29465
-    c=-2.7022355*10**-2
-    d=1.289036*10**-5
-    e=-2.4780681*10**-9
+    #calculate saturation pressure here using the formula from Hyland and Wexler, 1983 (over liquid water)
+    a=-5.8002206*10**3
+    b=1.3914993
+    c=-4.8640239*10**-2
+    d=4.1764768*10**-5
+    e=-1.4452093*10**-8
     f=6.5459673
-    temp=temp*9/5 #K to deg R (Rankine scale)
     es=np.exp(a/temp+b+c*temp+d*temp**2+e*temp**3+f*np.log(temp))
     return(es*(1-rh/100))
 
@@ -84,14 +81,14 @@ def calc_theta(temp,pres):
 #'calc_Tv(273,0.1)
 #'
 def calc_Tv(temp,q):
-    return(temp*(1+Rd()/Rv()*q))
+    return(temp*(1+(Rv()/Rd()-1)*q))
 
 
 #' Converts pressure to height (using barometric formula)
 #'
 #'@description Calculates height from pressure
 #'@param pres pressure [Pa]
-#'@param pres0 reference pressure, scalar [Pa], default \code{pres0=101315}
+#'@param pres0 reference pressure, scalar [Pa], default \code{pres0=101325}
 #'@param temp0 reference temperature, scalar [K], default \code{temp0=288.15}
 #'@return height [m]
 #'@export
@@ -100,7 +97,7 @@ def calc_Tv(temp,q):
 #'pres2height(60000) #using default surface values
 #'pres2height(60000,95000,265) #adapted surface values
 #'
-def pres2height(pres,pres0=101315,temp0=288.15):
+def pres2height(pres,pres0=101325,temp0=288.15):
     return(temp0/0.0065*(1-(pres/pres0)**(1/5.255)))
 
 
@@ -175,7 +172,7 @@ def calc_csi(temp,lw_in,rh=None,e=None):
         es = calc_satvaporpressure(temp)
         e = rh * es/100
     epsilon_A = lw_in/(sigma()*temp**4) #actual atmospheric emissivity
-    epsilon = 0.23 + 0.47*(100*e/temp)**(1/8) #(theoretical) clear sky emissivity, Marty and Philiponna, 2002
+    epsilon = 0.23 + 0.47*(e/temp)**(1/8) #(theoretical) clear sky emissivity, Marty and Philiponna, 2002
     return(epsilon_A/epsilon)
 
 
@@ -194,7 +191,7 @@ def calc_csi(temp,lw_in,rh=None,e=None):
 #'calc_windDirection(3,3)
 #'
 def calc_windDirection(u,v):
-	return((180+180/np.pi*np.arctan2(v,u))%360) #from ERA5 doc: https://confluence.ecmwf.int/pages/viewpage.action?pageId=133262398
+	return((180+180/np.pi*np.arctan2(u,v))%360) #from ERA5 doc: https://confluence.ecmwf.int/pages/viewpage.action?pageId=133262398
 
 
 #' Horizontal Wind Speed
@@ -213,7 +210,7 @@ def calc_windspeed(u,v,w=None):
     if w is None:
         return(np.sqrt(u**2+v**2))
     else:
-	    return(np.sqrt(u**2+v**2+w**2))
+        return(np.sqrt(u**2+v**2+w**2))
 
 
 #' Gust Factor

@@ -2,10 +2,9 @@
 import numpy as np
 import pandas as pd
 import math
+import warnings
 
-import os
-os.chdir("/home/lauramack/flux-processing/")
-from Reddy4py import *
+from .constants import *
 
 #import os
 #os.chdir("/home/lauramack/clickhouse-db-data-processing/Reddy4py")
@@ -206,7 +205,7 @@ def calc_decoupling_metric(w_sd,N,z=2):
 #'calc_ozmidov_scale(-5/3,1*10^-4)
 #'
 def calc_ozmidov_scale(epsilon,N):
-	return np.sqrt(epsilon/N**3)
+	return np.sqrt(np.abs(epsilon)/N**3)
 
 
 ### intermittency indicator ###
@@ -229,23 +228,30 @@ def calc_ozmidov_scale(epsilon,N):
 #'calc_flux_intermittency(ts1*ts2,nsub=6) #the same from one variable
 #'
 def calc_flux_intermittency(ts1, ts2=None, nsub=6000):
+    ts1 = np.asarray(ts1, dtype=float)
+    if ts2 is not None:
+        ts2 = np.asarray(ts2, dtype=float)
     n = len(ts1)
     nint = n // nsub
     if nint <= 1:
-        raise ValueError("nsub is chosen too large.")
+        warnings.warn("nsub is chosen too large.")
+        return np.nan
+    def pair_cov(x,y):
+        valid = np.isfinite(x) & np.isfinite(y)
+        return np.cov(x[valid],y[valid])[0,1] if valid.sum() > 1 else np.nan
     cov_subs = np.full(nint, np.nan)
     if ts2 is not None:
-        cov_complete = np.cov(ts1, ts2)[0,1]
+        cov_complete = pair_cov(ts1, ts2)
     else:
         cov_complete = np.nanmean(ts1)
     for i in range(nint):
-        isub = slice(i*nsub,(i+1)*nsub) 
+        isub = slice(i*nsub,(i+1)*nsub)
         if ts2 is not None:
-            cov_sub = np.cov(ts1[isub],ts2[isub])[0,1]  
+            cov_sub = pair_cov(ts1[isub],ts2[isub])
         else:
-            cov_sub = np.nanmean(ts1[isub])  
-        cov_subs[i] = cov_sub 
-    return np.std(cov_subs,ddof=1)/cov_complete
+            cov_sub = np.nanmean(ts1[isub])
+        cov_subs[i] = cov_sub
+    return np.nanstd(cov_subs,ddof=1)/abs(cov_complete)
 
 ### hydrological measures ###
 #' Bowen ratio BR

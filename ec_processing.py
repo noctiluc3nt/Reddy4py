@@ -1,11 +1,9 @@
 import numpy as np
 import pandas as pd
 import math
+import warnings
 from scipy import signal
-import os
-
-os.chdir("/home/lauramack/flux-processing/")
-from Reddy4py import *
+from .constants import *
 
 #os.chdir("./Reddy4py/")
 #from auxillary import *
@@ -22,8 +20,6 @@ from Reddy4py import *
 #'
 #'@return despiked timeseries
 #'@export
-#'
-#'@importFrom pracma detrend
 #'
 #'@examples
 #'set.seed(5)
@@ -61,7 +57,8 @@ def count_spikes(ts,threshold_low,threshold_up):
 #'@return number of different values in time series
 #'
 def get_amplitude_resolution(ts):
-    return len(np.unique(ts))
+    ts=np.asarray(ts,dtype=float)
+    return len(np.unique(ts[~np.isnan(ts)]))
 
 #' Set everything smaller than machine epsilon to zero
 #'
@@ -175,7 +172,7 @@ def density2mixingratio(rho):
 #'@export
 #'
 def Ts2T(Ts,q):
-    return Ts/(1+Rd()/Rv()*q)
+    return Ts/(1+0.51*q) #same humidity factor as used in the SND correction (SNDcorrection)
 
 #' SND and cross-wind correction of sensible heat flux
 #'
@@ -197,40 +194,35 @@ def Ts2T(Ts,q):
 def SNDcorrection(Ts_mean,u_mean,v_mean,cov_uw,cov_vw,cov_wTs,cov_qw=None,A=7/8,B=7/8):
     if cov_qw is not None:
         #cross-wind and SND correction
-        return cov_wTs - 0.51*cov_qw + 2*Ts_mean/csound()**2*(A*u_mean*cov_uw + B*v_mean*cov_vw)
+        return cov_wTs - 0.51*Ts_mean*cov_qw + 2*Ts_mean/csound()**2*(A*u_mean*cov_uw + B*v_mean*cov_vw)
     else:
         #only cross-wind correction
         return cov_wTs + 2*Ts_mean/csound()**2*(A*u_mean*cov_uw + B*v_mean*cov_vw)
 
 
-#' WPL correction for water vapor flux
+#' WPL correction
 #'
-#'@description WPL correction: density correction for trace gas fluxes (i.e., converts volume- to mass-related quantity)
-#'@param Ts_mean temperature [K] (sonic temperature or corrected temperature)
-#'@param cov_wTs covariance cov(w,Ts) [m/s*K]
-#'@param rhoq_mean measured water vapor density [kg/m^3]
-#'@param cov_rhoqw covariance cov (w,rhow) [m/s*kg/m^3]
+#'@description WPL correction (Webb et al., 1980): density correction for trace gas fluxes (i.e., converts volume- to mass-related quantity). The returned flux is a mass flux [kg/(m^2*s)], i.e. it must not be multiplied by the air density again.
+#'@param Ts_mean air temperature [K] (the actual temperature, e.g. from \code{Ts2T}, is preferable to the sonic temperature)
+#'@param q_mean mass mixing ratio of water vapor rhow/rhod [kg/kg]
+#'@param cov_wTs covariance cov(w,T) [m/s*K]
+#'@param rhow_mean measured water vapor density [kg/m^3]
+#'@param cov_wrhow covariance cov (w,rhow) [m/s*kg/m^3]
+#'@param rhoc_mean measured trace gas density [kg/m^3] (only for another gas than water vapor, e.g. CO2, default \code{None})
+#'@param cov_wrhoc covariance cov (w,rhoc) [m/s*kg/m^3] (only for another gas than water vapor, default \code{None})
+#'@param rhod_mean dry air density [kg/m^3] (only used for the trace gas flux), default \code{None} for using \code{rhoAir()-rhow_mean}
 #'
-#'@return WPL correction of respective flux
+#'@return WPL-corrected flux [kg/(m^2*s)]
 #'@export
 #'
-def WPLcorrectionH2O(cov_rhoqw,cov_wTs,Ts_mean,rhoq_mean):
-    return((1+1.61*rhoq_mean/rhoAir())*(cov_rhoqw+rhoq_mean/Ts_mean*cov_wTs)) #with M_L/M_w = 1.61
-
-
-#' WPL correction for CO2 flux
-#'
-#'@description WPL correction: density correction for trace gas fluxes (i.e., converts volume- to mass-related quantity)
-#'@param Ts_mean temperature [K] (sonic temperature or corrected temperature)
-#'@param cov_wTs covariance cov(w,Ts) [m/s*K]
-#'@param rhoq_mean measured water vapor density [kg/m^3]
-#'@param cov_rhoqw covariance cov (w,rhow) [m/s*kg/m^3]
-#'
-#'@return WPL correction of respective flux
-#'@export
-#'
-def WPLcorrectionCO2(cov_rhocw,cov_rhoqw,cov_wTs,Ts_mean,rhoq_mean,rhoc_mean):
-    return(cov_rhocw+1.61*rhoc_mean/rhoAir()*cov_rhoqw+(1+1.61*rhoq_mean/rhoAir())*rhoc_mean/Ts_mean*cov_wTs) #with M_L/M_w = 1.61
+def WPLcorrection(Ts_mean,q_mean,cov_wTs,rhow_mean,cov_wrhow,rhoc_mean=None,cov_wrhoc=None,rhod_mean=None):
+    mu=Runiversal()/Rd()/M_H2O() #molar mass ratio dry air / water vapor (= 1.607, "1.61" in Webb et al., 1980)
+    if rhoc_mean is None: #water vapor flux
+        return((1+mu*q_mean)*(cov_wrhow+rhow_mean/Ts_mean*cov_wTs))
+    if rhod_mean is None:
+        rhod_mean=rhoAir()-rhow_mean
+    r_mean=rhow_mean/rhod_mean #mixing ratio of water vapor
+    return(cov_wrhoc+mu*rhoc_mean/rhod_mean*cov_wrhow+(1+mu*r_mean)*rhoc_mean/Ts_mean*cov_wTs)
 
 
 
@@ -285,7 +277,10 @@ def flag_w(w,thresholds_w=[0.1,0.15]):
 def flag_most(w_sd,ustar,zeta,thresholds_most=[0.3,0.8]):
     if (len(thresholds_most)!=2):
         raise ValueError("thresholds_most has to be a vector of length 2.")
-    parameterized=1.3/(1+3*abs(zeta))**(1/3) #w_sd/ustar parametrized according to scaling function based on zeta
+    if np.any(np.isnan(ustar)) or np.any(np.isnan(zeta)) or np.any(np.isnan(w_sd)):
+        warnings.warn("ustar, zeta or w_sd is NaN, flag is set to 2.")
+        return(2)
+    parameterized=1.3*(1+3*abs(zeta))**(1/3) #w_sd/ustar parametrized according to scaling function based on zeta (increases with instability)
     itc=abs((w_sd/ustar-parameterized)/parameterized)
     flag=np.where(itc<thresholds_most[0],0,np.where(itc<thresholds_most[1],1,2))
     return(flag)
@@ -316,13 +311,20 @@ def flag_stationarity(var1, var2, nsub=3000, thresholds_stationarity=(0.3,1)):
     nint = len(var1)//nsub
     if nint <= 1:
         raise ValueError("nsub is chosen too large.")
+    var1 = np.asarray(var1, dtype=float)
+    var2 = np.asarray(var2, dtype=float)
     rnfs = np.empty(nint)
-    cov_complete = np.cov(var1, var2, ddof=0, bias=True)[0,1]
+    cov_complete = calc_cov_pairwise_complete(var1, var2)
+    if np.isnan(cov_complete) or cov_complete == 0:
+        warnings.warn("The total covariance is NaN or 0, flag set to 2.")
+        return 2
     for i in range(nint):
         isub = slice(i * nsub, (i + 1) * nsub)
-        cov_sub = np.cov(var1[isub], var2[isub], ddof=0, bias=True)[0,1]
+        cov_sub = calc_cov_pairwise_complete(var1[isub], var2[isub])
         rnfs[i] = abs((cov_complete - cov_sub) / cov_complete)
     rnf = np.nanmean(rnfs)
+    if np.isnan(rnf):
+        return 2
     if rnf < thresholds_stationarity[0]:
         flag = 0
     elif rnf < thresholds_stationarity[1]:
@@ -393,6 +395,72 @@ def calc_cov_pairwise_complete(x,y):
     return np.cov(x[valid],y[valid],ddof=1)[0,1]
 
 
+#' Turbulent fluxes from averaged data and covariances
+#'
+#'@description Converts averaged data and covariances to fluxes (port of \code{calc_ec_fluxes} from the R code). H2O and CO2 are \bold{dry mole fractions} (H2O in mmol/mol, CO2 in umol/mol): their covariances with w, multiplied with the dry air density, directly give the fluxes (no WPL correction necessary). CH4 is a \bold{density} (mg/m^3), for which the WPL correction (Webb et al., 1980) is applied.
+#'@param Ts_mean,u_mean,v_mean mean sonic temperature [K] and (rotated) wind components [m/s]
+#'@param cov_uw,cov_vw,cov_wTs covariances [m^2/s^2, m^2/s^2, K m/s]
+#'@param h2o_mean,cov_h2ow H2O dry mole fraction [mmol/mol] and its covariance with w (\code{None}: dry air assumed)
+#'@param co2_mean,cov_co2w CO2 dry mole fraction [umol/mol] and its covariance with w (\code{None}: no CO2 flux)
+#'@param ch4_mean,cov_ch4w CH4 density [mg/m^3] and its covariance with w (\code{None}: no CH4 flux)
+#'@param pressure air pressure [Pa]
+#'@param do_SNDcorrection logical, apply SND and cross-wind correction
+#'@param do_WPLcorrection logical, apply WPL correction to the CH4 density flux
+#'@param A,B constants of the cross-wind correction
+#'
+#'@return dictionary with \code{Tair} [K], \code{Tv} [K], \code{cov_wTb} (buoyancy flux, cross-wind correction only, to be used for the Obukhov length), \code{sh} [W/m^2], \code{lh} [W/m^2], \code{evap} [kg/(m^2 s)], \code{co2_flux} [umol/(m^2 s)], \code{ch4_flux} [mg/(m^2 s)]
+#'@export
+#'
+def calc_ec_fluxes(Ts_mean,u_mean,v_mean,cov_uw,cov_vw,cov_wTs,
+                   h2o_mean=None,cov_h2ow=None,co2_mean=None,cov_co2w=None,ch4_mean=None,cov_ch4w=None,
+                   pressure=101325,do_SNDcorrection=True,do_WPLcorrection=True,A=7/8,B=7/8):
+    Md=Runiversal()/Rd() #molar mass of dry air [kg/mol]
+    Mw=M_H2O()
+    mu=Md/Mw
+    do_h2o=h2o_mean is not None and cov_h2ow is not None
+    if do_h2o:
+        r_w=h2o_mean*1e-3 #dry mole fraction [mmol/mol] -> [mol/mol]
+        cov_rw=cov_h2ow*1e-3*Mw/Md #cov(w,r) with the mass mixing ratio r [kg/kg*m/s]
+    else:
+        r_w=0.0 #dry air assumed
+        cov_rw=None
+    r=r_w*Mw/Md #mass mixing ratio [kg/kg]
+    q=r/(1+r) #specific humidity [kg/kg]
+    Tair=Ts2T(Ts_mean,q)
+    Tv=Tair*(1+0.61*q)
+    n_d=pressure/(Runiversal()*Tair)/(1+r_w) #molar density of dry air [mol/m^3]
+    rho_d=n_d*Md #density of dry air [kg/m^3]
+    rho_air=rho_d*(1+r) #density of moist air [kg/m^3]
+    #buoyancy flux (cross-wind correction only) and sensible heat (SND corrected)
+    if do_SNDcorrection:
+        cov_wTb=SNDcorrection(Ts_mean,u_mean,v_mean,cov_uw,cov_vw,cov_wTs,None,A,B)
+        cov_qw=cov_rw/(1+r)**2 if do_h2o else None #cov(w,q) [kg/kg*m/s]
+        cov_wT=SNDcorrection(Ts_mean,u_mean,v_mean,cov_uw,cov_vw,cov_wTs,cov_qw,A,B)
+    else:
+        cov_wTb=cov_wTs
+        cov_wT=cov_wTs
+    out={"Tair":Tair,"Tv":Tv,"cov_wTb":cov_wTb,"cov_wT":cov_wT,"sh":cov2sh(cov_wT,rho_air),
+         "lh":np.nan,"evap":np.nan,"co2_flux":np.nan,"ch4_flux":np.nan}
+    #H2O and CO2: dry mole fractions, no WPL correction necessary
+    if do_h2o:
+        out["evap"]=rho_d*cov_rw #[kg/(m^2 s)]
+        out["lh"]=Lv(Tair)*out["evap"] #[W/m^2]
+    if co2_mean is not None and cov_co2w is not None:
+        out["co2_flux"]=n_d*cov_co2w #[umol/(m^2 s)]
+    #CH4: density [mg/m^3], flux [mg/(m^2 s)]
+    if ch4_mean is not None and cov_ch4w is not None:
+        if do_WPLcorrection:
+            if not do_h2o:
+                warnings.warn("No H2O data given: the WPL correction of the CH4 flux assumes dry air.")
+            rho_w=rho_d*r #water vapor density [kg/m^3]
+            E=out["evap"] if do_h2o else 0.0 #evaporation (already density-corrected since derived from dry mole fractions)
+            cov_wrhow=E/(1+mu*r)-rho_w/Tair*cov_wT #measured cov(w,rho_w), inverse of the WPL correction of the H2O flux
+            out["ch4_flux"]=WPLcorrection(Tair,r,cov_wT,rho_w,cov_wrhow,ch4_mean*1e-6,cov_ch4w*1e-6,rho_d)*1e6
+        else:
+            out["ch4_flux"]=cov_ch4w
+    return out
+
+
 #' Shifting two timeseries to match maximum cross-correlation
 #'
 #'@description Shifts two timeseries to match their maximum cross-correlation (can be used e.g. for lag-time correction)
@@ -409,13 +477,12 @@ def shift2maxccf(var1,var2,maxlag=120,plot=False):
     if (len(var1) != len(var2)):
         raise ValueError("The two timeseries have different lengths.")
     notna = np.isfinite(var1) & np.isfinite(var2)
-    x = var1[notna]
-    y = var2[notna]
     n=len(var1)
-    if len(x) < 2:
+    if notna.sum() < 2:
         raise ValueError("Need at least two paired non-missing observations.")
-    x_centered = x - np.mean(x)
-    y_centered = y - np.mean(y)
+    #missing values are set to zero (after centering) so that the time alignment of the samples is preserved
+    x_centered = np.where(notna, var1 - np.mean(var1[notna]), 0.0)
+    y_centered = np.where(notna, var2 - np.mean(var2[notna]), 0.0)
     #calc ccf
     ccf_values = signal.correlate(x_centered,y_centered,mode="full",method="auto")
     lags = signal.correlation_lags(len(x_centered),len(y_centered),mode="full")
@@ -428,9 +495,13 @@ def shift2maxccf(var1,var2,maxlag=120,plot=False):
     allowed = np.abs(lags) <= maxlag
     ccf_allowed = ccf_values[allowed]
     lags_allowed = lags[allowed]
-    max_index = np.nanargmax(np.abs(ccf_allowed))
-    maxcc = ccf_allowed[max_index]
-    lag = int(lags_allowed[max_index])
+    if denom == 0 or np.all(np.isnan(ccf_allowed)):
+        maxcc = np.nan
+        lag = 0
+    else:
+        max_index = np.nanargmax(np.abs(ccf_allowed))
+        maxcc = ccf_allowed[max_index]
+        lag = int(lags_allowed[max_index])
     #optional plot
     #if plot:
     #    import matplotlib.pyplot as plt
@@ -492,11 +563,3 @@ def calc_cov(x,y,maxlag=120):
         "lag": mat["lag"]
     }
 
-
-#test cross-correlation maximization
-n = 1000
-var1 = np.random.normal(0, 1, n)
-var2 = np.roll(var1, 20) + np.random.normal(0, 0.5, n)
-
-result = shift2maxccf(var1, var2, maxlag=120, plot=True)
-print(result["lag"])
