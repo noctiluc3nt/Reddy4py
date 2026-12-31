@@ -99,18 +99,18 @@ def ec_processing_rt(dat,TIMESTAMP,convert_sos2Ts=True,
     dshear=calc_dshear(cov_uw,cov_vw)
     obukhov_length=calc_L(ustar,fl["Tv"],cov_wT)
     zeta=calc_zeta(measurement_height,obukhov_length)
-    flux_intermittency=calc_flux_intermittency(dat[:,3]) #intermittency in temperature (NaN if the data is too short)
+    flux_intermittency=calc_flux_intermittency(dat[:,3],nsub=max(len(dat)//6,2)) #intermittency in temperature, sub-intervals of 1/6 of the period (6000 samples for 30 min at 20 Hz)
     #quality flags
-    qf_w=flag_w(w_mean_raw)
-    qf_most=flag_most(w_sd,ustar,zeta)
+    qf_w=int(flag_w(w_mean_raw))
+    qf_most=int(flag_most(w_sd,ustar,zeta))
     qf_stationarity=2
     try:
-        qf_stationarity=flag_stationarity(dat[:,2],dat[:,3]) #stationarity flag for w'Ts'
+        qf_stationarity=int(flag_stationarity(dat[:,2],dat[:,3],nsub=max(len(dat)//12,2))) #stationarity flag for w'Ts' (sub-intervals of 1/12 of the averaging period: 3000 samples for 30 min at 20 Hz)
     except:
         print("An error in stationary flag calculation occurred.")
         if do_log:
             logging.exception("Stationarity flag calculation failed for %s", TIMESTAMP)
-    qf_all=max(qf_w,qf_most,qf_stationarity)
+    qf_all=int(max(qf_w,qf_most,qf_stationarity))
     #anisotropy
     xb=0
     yb=0
@@ -153,7 +153,6 @@ def ec_processing_rt(dat,TIMESTAMP,convert_sos2Ts=True,
         row["CH4F"] = fl["ch4_flux"]
         row["nr_spikes_ch4"] = nr_spikes_ch4
         row["ampl_res_ch4"] = ampl_res_ch4
-    print(row)
     if do_log:
         logging.debug("Output row:\n%s", row)
     return(row)
