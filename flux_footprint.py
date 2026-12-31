@@ -81,14 +81,14 @@ def rotate_matrix(x, rot):
 #'@description Calculates the Flux-Footprint Parametrization (FFP) according to Kljun et al., 2015
 #'@param zm measurement height [m] (effective height above displacement height)
 #'@param ws_mean mean horizontal wind speed [m/s] (alternatively you can also use \code{z0})
-#'@param wd_mean mean wind direction [deg] (used to rotate flux footprint, optional)
+#'@param wd_mean mean wind direction [deg] (meteorological convention: direction the wind comes from, clockwise from north; x=east, y=north; used to rotate flux footprint, optional). The footprint then extends from the station towards the bearing \code{wd_mean} (unrotated, i.e. along +x, if not given)
 #'@param L Obukhov length [m]
 #'@param v_sd standard deviation of crosswind [m/s]
 #'@param ustar friction velocity [m/s]
-#'@param z0 roughness length [m] (either \code{ws_mean} or \code{z0} have to be given)
+#'@param z0 roughness length [m] (either \code{ws_mean} or \code{z0} have to be given; if both are given \code{ws_mean} is used)
 #'@param blh boundary-layer height [m]
 #'@param contours which contour lines should be calculated? default: \code{contours=seq(0.9,0.1,-0.1)}
-#'@param nres number of grid cells used to discretize the flux footprint (integer, default: \code{nres=1000})
+#'@param nres number of grid cells used to discretize the flux footprint (integer, default: \code{nres=1000}); the grid spacing follows from the scaling and is not 1 m in general
 #'@param plot logical, should the flux footprint be plotted? default \code{plot=True}
 #'
 #'@return dict containing all relevant flux footprint information (x, y [m], f2d [1/m^2], xcontour, ycontour [m],
@@ -193,11 +193,11 @@ def calc_flux_footprint_Kljun2015(zm, L, v_sd, ustar, blh, ws_mean=np.nan, wd_me
 #'@description Calculates the Flux-Footprint Parametrization (FFP) according to Kormann and Meixner, 2001
 #'@param zm measurement height [m]
 #'@param ws_mean mean horizontal wind speed [m/s] (alternatively you can also use \code{z0})
-#'@param wd_mean mean wind direction [deg] (used to rotate flux footprint, optional; default: footprint along +x)
+#'@param wd_mean mean wind direction [deg] (meteorological convention: direction the wind comes from, clockwise from north; x=east, y=north; used to rotate flux footprint, optional). The footprint then extends from the station towards the bearing \code{wd_mean} (default: along +x, i.e. like \code{wd_mean=90})
 #'@param L Obukhov length [m]
 #'@param v_sd standard deviation of crosswind [m/s]
 #'@param ustar friction velocity [m/s]
-#'@param z0 roughness length [m] (either \code{ws_mean} or \code{z0} have to be given)
+#'@param z0 roughness length [m] (either \code{ws_mean} or \code{z0} have to be given; if both are given \code{ws_mean} is used)
 #'@param contours which contour lines should be calculated? default: \code{contours=seq(0.9,0.1,-0.1)}
 #'@param nres number of grid cells used to discretize the flux footprint (integer, default: \code{nres=1000} to get a domain ranging from -500 to 500)
 #'@param dx resolution [m] (default: \code{dx=1})
@@ -218,6 +218,8 @@ def calc_flux_footprint_KM2001(zm, L, v_sd, ustar, z0=np.nan, ws_mean=np.nan, wd
         nres = nres + 1
         warnings.warn("`nres` has been changed to `nres + 1` as an even grid cell number is required. FFP calculations continues.")
     zm, L, v_sd, ustar = (np.float64(v) for v in (zm, L, v_sd, ustar))
+    if _isna(ws_mean) and _isna(z0):
+        raise ValueError("You have to know either ws_mean or z0.")
     contours = np.atleast_1d(np.asarray(contours, dtype=float))
     #init + create domain
     x = -nres / 2 * dx + np.arange(nres + 1) * dx
@@ -302,11 +304,11 @@ def calc_flux_footprint_KM2001(zm, L, v_sd, ustar, z0=np.nan, ws_mean=np.nan, wd
 #'@param x x-coordinate (vector) [m]
 #'@param y y-coordinate (vector) [m]
 #'@param fmat 2D flux footprint (array with the dimensions matching len(x) x len(y)) [1/m^2]
-#'@param contours which contours? default \code{contours=seq(0,0.9,0.1)}
+#'@param contours which contours (fractions of the total footprint)? default \code{contours=seq(0.9,0.1,-0.1)}
 #'
 #'@return tuple (xcont, ycont) of lists with the x- and y-coordinates [m] of the contours (one array per contour level;
 #' if a level consists of several pieces they are separated by NaN; empty array if no contour line exists)
-def get_contours_from_f2d(x, y, fmat, contours=np.arange(0, 0.95, 0.1)):
+def get_contours_from_f2d(x, y, fmat, contours=np.arange(0.9, 0.05, -0.1)):
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
     fmat = np.asarray(fmat, dtype=float)
@@ -338,7 +340,7 @@ def get_contours_from_f2d(x, y, fmat, contours=np.arange(0, 0.95, 0.1)):
 #'@description Calculates flux footprint area
 #'@param fmat 2D flux footprint (array from one of the \code{calc_flux_footprint()} functions) [1/m^2]
 #'@param alpha threshold for area calculation, default \code{alpha=0.8} for taking the 80 percent contour line as boundary for flux footprint area
-#'@param dx x-resolution [m]
+#'@param dx x-resolution [m] (grid spacing of \code{fmat}; the Kljun2015 grid is not 1 m, use e.g. \code{np.median(np.diff(ffp["x"]))})
 #'@param dy y-resolution [m]
 #'
 #'@return flux footprint area [m^2] (NaN if alpha is not reached)
@@ -441,7 +443,7 @@ def plot_flux_footprint(ffp, levels=None, mode="distance", version="2d", xlim=No
 #'@param lon_station lon of station location [deg]
 #'@param lat_station lat of station location [deg]
 #'
-#'@return ffp object (dict) which contains ffp also in lon-lat coordinates (with extension _earth)
+#'@return ffp object (dict) which contains ffp also in lon-lat coordinates [deg] (with extension _earth: x_earth, y_earth, xcontour_earth, ycontour_earth). The x-/y-distances [m] (x=east, y=north) are converted on a sphere with radius R_earth()
 #'
 #'@examples
 #'#lon1=7.527061462
@@ -467,20 +469,20 @@ def locate_flux_footprint(ffp, lon_station, lat_station):
 #'@description Calculates the climatology of the Flux-Footprint Parametrization (FFP), i.e. the average of the footprints of all records, according to Kljun et al., 2015 or Kormann and Meixner, 2001
 #'@param zm measurement height [m]
 #'@param ws_mean mean horizontal wind speed [m/s], timeseries (alternatively you can also use \code{z0}); scalars are recycled
-#'@param wd_mean mean wind direction [deg], timeseries (used to rotate flux footprint, optional)
+#'@param wd_mean mean wind direction [deg] (meteorological convention, see calc_flux_footprint_Kljun2015), timeseries (used to rotate flux footprint, optional); scalars are recycled
 #'@param blh boundary-layer height [m]
 #'@param L Obukhov length [m]
 #'@param v_sd standard deviation of crosswind [m/s]
 #'@param ustar friction velocity [m/s]
-#'@param z0 roughness length [m] (either \code{ws_mean} or \code{z0} have to be given)
+#'@param z0 roughness length [m] (either \code{ws_mean} or \code{z0} have to be given; if both are given \code{ws_mean} is used)
 #'@param contours which contour lines should be calculated? default: \code{contours=seq(0.9,0.1,-0.1)}
-#'@param nres resolution (scalar) (default: \code{nres=1000})
-#'@param dx horizontal resolution [m] (dx = dy)
+#'@param nres number of grid cells (scalar, even) of the common grid (default: \code{nres=1000}); the grid ranges from \code{-nres/2*dx} to \code{nres/2*dx}
+#'@param dx horizontal resolution [m] (dx = dy) of the common grid (default: \code{dx=1})
 #'@param method method used to calculate FFP: can be either \code{method="Kljun2015"} (default) or \code{method="KM2001"}
 #'@param plot logical, should the flux footprint be plotted? default \code{plot=True}
 #'@param ... parameters passed to plot_flux_footprint
 #'
-#'@return dict containing all relevant flux footprint information (x, y [m], f2d [1/m^2], xcontour, ycontour, contour_levels)
+#'@return dict containing the flux footprint climatology (x, y [m], f2d [1/m^2] (mean of the normalized record footprints), xcontour, ycontour, contour_levels)
 #'
 #'@examples
 #'#nit=2

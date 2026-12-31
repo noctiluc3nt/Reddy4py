@@ -54,7 +54,7 @@ def calc_Sx(xi,yi,elevi,x,y,elev,wd,dmax=1000,mode="cartesian",dwd=15):
 #'@param x x-coordinates (2-dimensional field)
 #'@param y y-coordinates (2-dimensional field)
 #'@param elev elevations (2-dimensional field)
-#'@param dmax maximum fetch distance considered
+#'@param dmax maximum fetch distance considered (same unit as x, y in cartesian mode, [m] in lonlat mode)
 #'@param mode either \code{mode="cartesian"} (default) or \code{mode="lonlat"} depending on whether (x, y) are in cartesian coordinates or representing longitude, latitude
 #'
 #'@return TPI (with TPI>0 indicating exposure and TPI<0 shelter, i.e. elevation lower than average)
@@ -83,7 +83,7 @@ def calc_TPI(xi,yi,elevi,x,y,elev,dmax=1000,mode="cartesian"):
 #'@param x x-coordinates (2-dimensional field)
 #'@param y y-coordinates (2-dimensional field)
 #'@param elev elevations (2-dimensional field)
-#'@param dmax maximum fetch distance considered
+#'@param dmax maximum fetch distance considered (same unit as x, y in cartesian mode, [m] in lonlat mode)
 #'@param mode either \code{mode="cartesian"} (default) or \code{mode="lonlat"} depending on whether (x, y) are in cartesian coordinates or representing longitude, latitude
 #'
 #'@return DEV (with DEV>0 indicating exposure and DEV<0 shelter, i.e. elevation lower than average)

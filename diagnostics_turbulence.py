@@ -109,9 +109,9 @@ def calc_zeta(z,L):
 #' Horizontal Turbulence Intensity TI
 #'
 #'@description Calculates horizontal turbulence intensity \code{TI = sqrt(u_sd^2+v_sd^2)/ws_mean}
-#'@param u_sd standard deviation of streamwise wind (u-wind)
-#'@param v_sd standard deviation of crosswise wind (v-wind)
-#'@param ws_mean horizontal wind speed
+#'@param u_sd standard deviation of streamwise wind (u-wind) [m/s]
+#'@param v_sd standard deviation of crosswise wind (v-wind) [m/s]
+#'@param ws_mean mean horizontal wind speed [m/s]
 #'
 #'@return horizontal turbulence intensity [-]
 #'@export
@@ -126,14 +126,14 @@ def calc_ti(u_sd,v_sd,ws_mean):
 #' Vertical Turbulence Intensity Iw
 #'
 #'@description Calculates vertical turbulence intensity \code{Iw = w_sd/ws_mean}
-#'@param w_sd standard deviation of vertical wind (w-wind)
-#'@param ws_mean horizontal wind speed
+#'@param w_sd standard deviation of vertical wind (w-wind) [m/s]
+#'@param ws_mean mean horizontal wind speed [m/s]
 #'
 #'@return vertical turbulence intensity [-]
 #'@export
 #'
 #'@examples
-#'calc_iw(1,3) #unstable
+#'calc_iw(1,3)
 #'
 def calc_iw(w_sd,ws_mean):
 	return(w_sd/ws_mean)
@@ -142,9 +142,9 @@ def calc_iw(w_sd,ws_mean):
 #' Velocity Aspect Ratio (VAR)
 #'
 #'@description Calculates the velocity aspect ratio: \code{VAR = sqrt(2)*w_sd/sqrt(u_sd^2+v_sd^2)}
-#'@param u_sd standard deviation of streamwise wind (u-wind)
-#'@param v_sd standard deviation of crosswise wind (v-wind)
-#'@param w_sd standard deviation of vertical wind (w-wind)
+#'@param u_sd standard deviation of streamwise wind (u-wind) [m/s]
+#'@param v_sd standard deviation of crosswise wind (v-wind) [m/s]
+#'@param w_sd standard deviation of vertical wind (w-wind) [m/s]
 #'
 #'@return velocity aspect ratio [-]
 #'@export
@@ -159,19 +159,19 @@ def calc_var(u_sd,v_sd,w_sd):
 
 #' Directional Shear
 #'
-#'@description Calculates a measure for directional shear alpha_uw = arctan(cov(v,w)/cov(u,w))
-#'@param cov_uw covariance cov(u,w)
-#'@param cov_vw covariance cov(v,w)
+#'@description Calculates a measure for directional shear alpha_uw = atan2(cov(v,w),cov(u,w)) in [0,360), i.e. 180 deg if there is no shear and cov(u,w)<0
+#'@param cov_uw covariance cov(u,w) [m^2/s^2]
+#'@param cov_vw covariance cov(v,w) [m^2/s^2]
 #'
 #'@return angle that describes the impact of directional shear [deg]
 #'@export
 #'
 #'@examples
-#'calc_dshear(-0.5,0) #no shear
+#'calc_dshear(-0.5,0) #no shear: 180 deg (cov_uw<0, atan2 convention)
 #'calc_dshear(-0.5,-0.1)
 #'
 def calc_dshear(cov_uw,cov_vw):
-	return((math.atan2(cov_vw,cov_uw)*180/np.pi+360)%360)
+	return((np.arctan2(cov_vw,cov_uw)*180/np.pi+360)%360)
 
 
 #' Decoupling metric (Omega)
@@ -195,14 +195,14 @@ def calc_decoupling_metric(w_sd,N,z=2):
 #' Ozmidov scale (L_OZ)
 #'
 #'@description Calculates the Ozmidov length scale L_OZ = sqrt(epsilon/N^3), with epsilon: TKE dissipation rate, and N: Brunt-Vaisala frequency
-#'@param epsilon dissipation rate of TKE or w [m*s]
+#'@param epsilon dissipation rate of TKE or w [m^2/s^3]
 #'@param N Brunt-Vaisala frequency [1/s]
 #'
 #'@return Ozmidov length scale [m]
 #'@export
 #'
 #'@examples
-#'calc_ozmidov_scale(-5/3,1*10^-4)
+#'calc_ozmidov_scale(1e-3,1e-2)
 #'
 def calc_ozmidov_scale(epsilon,N):
 	return np.sqrt(np.abs(epsilon)/N**3)
@@ -212,18 +212,17 @@ def calc_ozmidov_scale(epsilon,N):
 
 #' Flux intermittency
 #'
-#'@description Calculates flux intermittency FI = flux_sd/flux (flux_sd: sd of subsampled fluxes) following Mahrt, 1998 (similar to stationarity flag \code{flag_stationarity})
+#'@description Calculates flux intermittency FI = flux_sd/abs(flux) (flux_sd: sd of subsampled fluxes) following Mahrt, 1998 (similar to stationarity flag \code{flag_stationarity})
 #'@param ts1 timeseries 1 
-#'@param ts2 timeseries 2 (optional), if the flux should be calculated based on \code{ts1*ts2} (default \code{ts2=NULL}, i.e. \code{ts2} is not used)
-#'@param nsub number of elements used for subsampling, default \code{nsub=6000}, which corrosponds to 5 minutes of measurements from 20 Hz sampled half-hour (containing 30*60*20 = 36000 measurements)
+#'@param ts2 timeseries 2 (optional), if the flux should be calculated based on \code{ts1*ts2} (default \code{ts2=None}, i.e. \code{ts2} is not used)
+#'@param nsub number of elements used for subsampling, default \code{nsub=6000}, which corresponds to 5 minutes of measurements from 20 Hz sampled half-hour (containing 30*60*20 = 36000 measurements)
 #'
 #'@return flux intermittency [-]
 #'@export
 #'
 #'@examples
-#'set.seed(5)
-#'ts1=rnorm(30)
-#'ts2=rnorm(30)
+#'ts1=np.random.randn(30)
+#'ts2=np.random.randn(30)
 #'calc_flux_intermittency(ts1,ts2,nsub=6) #as product
 #'calc_flux_intermittency(ts1*ts2,nsub=6) #the same from one variable
 #'
@@ -311,7 +310,7 @@ def lh2et(lh,temp=None):
 
 #' Calculates surface roughness length z0 from friction velocity using the simple estimate from Charnock, 1955
 #'
-#'@description Calculates surface roughness z0 from friction velocity using the simple estimate from Charnock, 1955: z0 = alpha*ustar^2/g with alpha=0.016 and g=9.81 m/s^2
+#'@description Calculates surface roughness z0 from friction velocity using the simple estimate from Charnock, 1955: z0 = alpha*ustar^2/g with alpha=0.016 and g=9.8062 m/s^2 (see \code{g()})
 #'@param ustar friction velocity [m/s]
 #'
 #'@return surface roughness length [m]
@@ -353,7 +352,7 @@ def calc_coriolis(phi):
 #'@export
 #'
 #'@examples
-#'calc_ekman_layer_depth(0.1,10^(-4))
+#'calc_ekman_layer_depth(0.1,1e-4)
 #'
 def calc_ekman_layer_depth(Km,f):
 	return(np.sqrt(2*Km/np.abs(f)))
@@ -370,7 +369,7 @@ def calc_ekman_layer_depth(Km,f):
 #'@export
 #'
 #'@examples
-#'calc_blh(100,0.2,10**(-4))
+#'calc_blh(100,0.2,1e-4)
 #'
 def calc_blh(L,ustar,f):
 	return(L/3.8*(np.sqrt(1+2.28*ustar/(f*L))-1))
@@ -382,12 +381,15 @@ def calc_blh(L,ustar,f):
 #' Brunt-Vaisala frequency squared
 #'
 #'@description calculates Brunt-Vaisala frequency squared (N^2)
-#'@param T1 temperature at the lower level [K]
-#'@param T2 temperature at the upper level [K]
+#'@param T1 temperature at the lower level [K] (potential temperature if available)
+#'@param T2 temperature at the upper level [K] (potential temperature if available)
 #'@param dz height difference of the two measurements [m]
 #'
 #'@return N2 [1/s^2]
 #'@export
+#'
+#'@examples
+#'calc_N2(290,291,10)
 #'
 def calc_N2(T1,T2,dz):
 	T0=(T1+T2)/2.0
@@ -398,10 +400,10 @@ def calc_N2(T1,T2,dz):
 #' Calculates bulk Richardson number Ri
 #'
 #'@description calculates Richardson number Ri
+#'@param T1 temperature at the lower level [K] (potential temperature if available)
+#'@param T2 temperature at the upper level [K] (potential temperature if available)
 #'@param U1 wind speed at the lower level [m/s]
 #'@param U2 wind speed at the upper level [m/s]
-#'@param T1 temperature at the lower level [K]
-#'@param T2 temperature at the upper level [K]
 #'@param dz height difference of the two measurements [m]
 #'
 #'@return Ri [-]

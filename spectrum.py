@@ -102,7 +102,7 @@ def calc_spectrum(ts, nbins=100, plot=True, na_rm=True):
 #'@param plot should the spectrum be plotted? default \code{plot=True}
 #'@param kwargs further arguments passed to the plot function (matplotlib \code{plot})
 #'
-#'@return DataFrame with columns frequency [1/s] and spectrum (amplitude spectrum in units of ts)
+#'@return DataFrame with columns frequency [1/s] and spectrum (amplitude spectrum in units of ts, binned if nbins is given); note that the FFT amplitudes are normalised by the series length whereas the DCT coefficients are orthonormal (not comparable in magnitude)
 #'@export
 #'
 #'@examples
@@ -142,6 +142,7 @@ def calc_spectrum1D(ts, tres=0.05, nbins=None, method="fft", na_rm=True, plot=Tr
         ax.set_xscale("log")
         ax.set_yscale("log")
         ax.set_xlabel("frequency [1/s]")
+        ax.set_ylabel("spectrum")
         ax.axvline(1 / (2 * tres), ls=":", c="C0") #nyquist frequency
     return out
 

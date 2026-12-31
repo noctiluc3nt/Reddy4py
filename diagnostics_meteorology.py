@@ -14,7 +14,7 @@ from .constants import *
 
 #' Saturation vapor pressure over water
 #'
-#'@description Calculates the saturation vapor pressure over water for given temperature and pressure
+#'@description Calculates the saturation vapor pressure over water for given temperature (Magnus-type formula, Alduchov and Eskridge, 1996)
 #'@param temp temperature [K]
 #'@return E_s, saturation vapor pressure over water [Pa]
 #'@export
@@ -32,7 +32,7 @@ def calc_satvaporpressure(temp):
 
 #' Vapor pressure deficit (VPD)
 #'
-#'@description Calculates vapor pressure deficit (VPD) from temperature and relative humidity using the Hyland and Wexler (1983) formula
+#'@description Calculates vapor pressure deficit (VPD) from temperature and relative humidity using the saturation vapor pressure formula from Hyland and Wexler, 1983 (valid for 273.15 K to 473.15 K)
 #'@param temp temperature [K]
 #'@param rh relative humidity [percent]
 #'@return VPD, vapor pressure deficit [Pa]
@@ -70,7 +70,7 @@ def calc_theta(temp,pres):
 
 #' Virtual temperature
 #'
-#'@description Calculates virtual temperature for given temperature and specific humidity (mixing ratio)
+#'@description Calculates virtual temperature for given temperature and specific humidity
 #'@param temp temperature [K]
 #'@param q specific humidity [kg/kg]
 #'@return virtual temperature [K]
@@ -138,7 +138,7 @@ def rh2ah(rh,temp):
 
 #' Converts absolute humidity to relative humidity
 #'
-#'@description Calculates absolute humidity from relative humidity and temperature
+#'@description Calculates relative humidity from absolute humidity and temperature
 #'@param ah absolute humidity [kg/m^3]
 #'@param temp temperature [K]
 #'@return relative humidity [percent]
@@ -172,7 +172,7 @@ def calc_csi(temp,lw_in,rh=None,e=None):
         es = calc_satvaporpressure(temp)
         e = rh * es/100
     epsilon_A = lw_in/(sigma()*temp**4) #actual atmospheric emissivity
-    epsilon = 0.23 + 0.47*(e/temp)**(1/8) #(theoretical) clear sky emissivity, Marty and Philiponna, 2002
+    epsilon = 0.23 + 0.47*(e/temp)**(1/8) #(theoretical) clear sky emissivity, Marty and Philipona, 2000 (e in Pa, temp in K)
     return(epsilon_A/epsilon)
 
 
@@ -194,17 +194,18 @@ def calc_windDirection(u,v):
 	return((180+180/np.pi*np.arctan2(u,v))%360) #from ERA5 doc: https://confluence.ecmwf.int/pages/viewpage.action?pageId=133262398
 
 
-#' Horizontal Wind Speed
+#' Wind Speed
 #'
-#'@description Calculates horizontal wind speed
+#'@description Calculates wind speed (2D or 3D)
 #'@param u u-wind [m/s]
 #'@param v v-wind [m/s]
+#'@param w w-wind [m/s] (optional), default \code{w=None} for horizontal wind speed
 #'
 #'@return wind speed [m/s]
 #'@export
 #'
 #'@examples
-#'calc_windSpeed2D(3,3)
+#'calc_windspeed(3,3,0.1)
 #'
 def calc_windspeed(u,v,w=None):
     if w is None:
@@ -216,8 +217,8 @@ def calc_windspeed(u,v,w=None):
 #' Gust Factor
 #'
 #'@description Calculates gust factor G := ws_max/ws_mean
-#'@param ws_max wind speed [m/s]
-#'@param ws_mean wind speed maximum [m/s]
+#'@param ws_max wind speed maximum [m/s]
+#'@param ws_mean mean wind speed [m/s]
 #'
 #'@return gust factor [-]
 #'@export

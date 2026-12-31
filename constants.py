@@ -17,7 +17,7 @@ def cp():
 
 #' g
 #'
-#' gravitational accelaration [m/s^2]
+#' gravitational acceleration [m/s^2] (9.8062 m/s^2)
 #' @keywords internal
 def g():
 	return(9.8062)
@@ -48,7 +48,7 @@ def karman():
 
 #' R
 #'
-#' ideal gas constant [J/(mol*K)]
+#' universal gas constant [J/(mol*K)]
 #' @keywords internal
 def Runiversal():
 	return(8.31451)
@@ -88,7 +88,7 @@ def rhoAir():
 
 #' Lv
 #'
-#' latent heat of vaporization [J/kg]
+#' latent heat of vaporization [J/kg]; without \code{temp} the (constant) value at 100 degC (2264.7 kJ/kg), with \code{temp} the temperature-dependent value (3147.5-2.37*temp) kJ/kg
 #' @param temp temperature [K] (optional)
 #' @keywords internal
 def Lv(temp=None):
@@ -101,7 +101,7 @@ def Lv(temp=None):
 
 #' M_H2O
 #'
-#' Molar mass of water
+#' Molar mass of water [kg/mol]
 #' @keywords internal
 def M_H2O():
 	return(0.01802)
@@ -109,7 +109,7 @@ def M_H2O():
 
 #' M_CO2
 #'
-#' Molar mass of carbon dioxide
+#' Molar mass of carbon dioxide [kg/mol]
 #' @keywords internal
 def M_CO2():
 	return(0.044)
@@ -117,7 +117,7 @@ def M_CO2():
 
 #' M_CH4
 #'
-#' Molar mass of methane
+#' Molar mass of methane [kg/mol]
 #' @keywords internal
 def M_CH4():
 	return(0.01604)
@@ -133,7 +133,7 @@ def alpha():
 
 #' Earth's radius
 #'
-#' Earth's radius
+#' Earth's (equatorial) radius [m]
 #' @keywords internal
 def R_earth():
 	return(6378137)

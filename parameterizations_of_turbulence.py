@@ -216,7 +216,7 @@ def calc_phix(x_sd,x,ustar):
 #'
 #'@description stability correction function FM -- so far for stable conditions only (Ri > 0)
 #'@param Ri bulk Richardson number [-]
-#'@param method defining from which paper the stability correction function should be used, default \code{method="LTG"} for the ones used in HARMONIE-AROME, other options: \code{method="L1979"} for Louis, 1979, \code{method="LTGrevised"} for Viterbo et al, 1999, \code{method="UKMO"} for UK MetOffice
+#'@param method defining from which paper the stability correction function should be used, default \code{method="LTG"} for the ones used in HARMONIE-AROME, other options: \code{method="L1979"} for Louis, 1979, \code{method="LTGrevised"} for Viterbo et al, 1999, \code{method="UKMO"} for UK MetOffice, \code{method="G1988"} (or \code{"BD"}) for Geleyn, 1988 / Businger-Dyer (1/(1+5 zeta)) and \code{method="D1991"} for Duynkerke, 1991; the G1988/D1991 variants convert Ri to zeta with \code{Ri2zeta()} and are only valid for Ri < 0.2
 #'
 #'@return FM, or \code{None} with a warning if the method is not available
 #'@export
@@ -224,7 +224,7 @@ def calc_phix(x_sd,x,ustar):
 #'@examples
 #'calc_FM(0.1)
 #'calc_FM(0.1,method="L1979")
-#'calc_FM(-0.1,method="UKMO")
+#'calc_FM(0.1,method="UKMO")
 #'
 def calc_FM(Ri,method="LTG"):
 	Ri = _asfloat(Ri)
@@ -244,11 +244,11 @@ def calc_FM(Ri,method="LTG"):
 		elif method in ("G1988","Geleyn1988","BD"):
 			#Geleyn, 1988 / Businger-Dyer relation
 			zeta=Ri2zeta(Ri)
-			out = 1+5*zeta
+			out = 1/(1+5*zeta)
 		elif method in ("D1991","Duynkerke1991"):
 			#Duynkerke, 1991 -- uses orignally local stability parameter
 			zeta=Ri2zeta(Ri)
-			out = 1+5*zeta*(1+5/0.8*zeta)**(0.2)
+			out = 1/(1+5*zeta*(1+5/0.8*zeta)**(0.2))
 		else:
 			warnings.warn("The chosen method to calculate FM is not available.")
 			return(None)
@@ -259,7 +259,7 @@ def calc_FM(Ri,method="LTG"):
 #'
 #'@description stability correction function FH -- so far for stable conditions only (Ri > 0)
 #'@param Ri bulk Richardson number [-]
-#'@param method defining from which paper the stability correction function should be used, default \code{method="LTG"} for the ones used in HARMONIE-AROME, other options: \code{method="L1979"} for Louis, 1979, \code{method="LTGrevised"} for Viterbo et al, 1999, \code{method="UKMO"} for UK MetOffice
+#'@param method defining from which paper the stability correction function should be used, default \code{method="LTG"} for the ones used in HARMONIE-AROME, other options: \code{method="L1979"} for Louis, 1979, \code{method="LTGrevised"} for Viterbo et al, 1999, \code{method="UKMO"} for UK MetOffice, \code{method="G1988"} (or \code{"BD"}) for Geleyn, 1988 / Businger-Dyer (1/(1+5 zeta)) and \code{method="D1991"} for Duynkerke, 1991; the G1988/D1991 variants convert Ri to zeta with \code{Ri2zeta()} and are only valid for Ri < 0.2
 #'
 #'@return FH, or \code{None} with a warning if the method is not available
 #'@export
@@ -267,7 +267,7 @@ def calc_FM(Ri,method="LTG"):
 #'@examples
 #'calc_FH(0.1)
 #'calc_FH(0.1,method="L1979")
-#'calc_FH(-0.1,method="UKMO")
+#'calc_FH(0.1,method="UKMO")
 #'
 def calc_FH(Ri,method="LTG"):
 	Ri = _asfloat(Ri)
@@ -275,7 +275,7 @@ def calc_FH(Ri,method="LTG"):
 		if method == "L1979" or method == "Louis1979":
 			#Louis, 1979
 			out = 1/(1+4.7*Ri)**2
-		elif method == "LTG" or method == "LTG1982":
+		elif method in ("LTG","LTG1982","AROME","arome"):
 			#LTG / HARMONIE-AROME
 			out = 1/(1+15*Ri*(np.sqrt(1+5*Ri)))
 		elif method == "LTGrevised":
@@ -377,9 +377,9 @@ def calc_windprofile(zs,ustar,z0=0.0001,d=0,zeta=0):
 #'@description Calculates vertical profile of temperature following Monin-Obukhov similarity theory
 #'@param zs scalar or vector, heights [m] at which the temperature should be calculated 
 #'@param Tstar temperature scale [K], e.g. \code{Tstar = -cov_wT/ustar}
-#'@param z0H surface roughness length for heat [m], default \code{z0=0.0001}
+#'@param z0H surface roughness length for heat [m], default \code{z0H=0.0001}
 #'@param d displacement height [m], optional, default \code{d=0} (i.e. no displacement)
-#'@param zeta stability parameter [-] to correct for stability effects, default \code{zeta=0} (i.e. no stability correction, resulting in classical logarithmic wind profile)
+#'@param zeta stability parameter [-] to correct for stability effects, default \code{zeta=0} (i.e. no stability correction, resulting in a logarithmic temperature profile)
 #'@param T0 reference temperature [K], default \code{T0=273.15}
 #'
 #'@return data frame containing the requested heights \code{zs} and the calculated temperature [K] there
@@ -457,7 +457,7 @@ def zeta2Ri(zeta):
 #'
 #'@description converts Ri to zeta using the relation from Holtslag et al, 2014
 #'@param Ri Richardson number [-] (bulk or gradient, see argument \code{gradient_method}) 
-#'@param gradient_method method to calculate vertical gradient, either \code{method="bulk"} for surface to atmosphere or \code{method="gradient"} for two atmospheric levels
+#'@param gradient_method method to calculate vertical gradient, either \code{gradient_method="bulk"} for surface to atmosphere or \code{gradient_method="gradient"} for two atmospheric levels
 #'
 #'@return stability parameter zeta [-]
 #'@export

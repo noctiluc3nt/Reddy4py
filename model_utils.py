@@ -101,7 +101,7 @@ def df_dy(fld,yres=1):
 #################### distance ######################################
 #' Calculates distance between two points on a sphere given in (lon, lat)-coordinates
 #'
-#'@description Calculates distance between two (lon, lat)-points on a sphere (haversine formula)
+#'@description Calculates distance between two (lon, lat)-points on a sphere (haversine formula, sphere radius \code{R_earth()}, i.e. the equatorial radius)
 #'@param lon1 longitude location 1 [deg]
 #'@param lat1 latitude location 1 [deg]
 #'@param lon2 longitude location 2 [deg]

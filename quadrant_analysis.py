@@ -34,7 +34,9 @@ def calc_quadrant_analysis(
     hole_sizes : sequence of int, default range(0, 11)
         Desired hole sizes (integers >= 0).
     orient : {"+", "-"}, default "+"
-        Orientation for down-gradient flux.
+        Only relevant for exuberance and organization ratio: "+" if the down-gradient flux
+        corresponds to positive values (sensible and latent heat flux), "-" if it corresponds
+        to negative values (momentum flux and CO2 flux).
     plot : bool, default True
         If True, calls plot_quadrant_analysis.
     **plot_kwargs
@@ -46,6 +48,9 @@ def calc_quadrant_analysis(
         "hole_sizes", "occurrence", "product", "covariance",
         "covariance_total", "correlation_total",
         "exuberance", "organization_ratio", "meta"
+        occurrence and strength (product, covariance) have shape (4, len(hole_sizes)), rows are Q1..Q4
+        (mathematical orientation); exuberance and organization ratio are the ratios of the strength
+        (occurrence) of disorganized to organized structures.
     """
 
     xval = np.asarray(xval, dtype=float)

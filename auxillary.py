@@ -5,12 +5,12 @@ import numpy as np
 #'
 #'@description calculates circular mean
 #'@param x input vector, e.g. wind directions [degree]
-#'@param na.rm should NA values be removed? default \code{TRUE}
+#'@param nan_rm should NaN values be removed? default \code{nan_rm=True}
 #'@return circular mean of x values
 #'@export
 #'
 #'@examples
-#'wd=c(280,90)
+#'wd=[280,90]
 #'calc_circular_mean(wd)
 #'
 def calc_circular_mean(x,nan_rm=True):
@@ -101,7 +101,7 @@ def gapfilling(var,nmissing=4,method="linear"):
 #'@description accumulating/averaging of a timeseries (non-overlapping windows starting at the first value; an incomplete trailing window gives NaN; NaN values within a window are ignored)
 #'@param var timeseries
 #'@param tres1 time resolution [s] of the given timeseries \code{var}, default \code{tres1 = 0.05} (for 20 Hz)
-#'@param tres2 desired time resolution(s) [s] of the averaged timeseries (scalar or vector), default \code{tres2 = [60,600,1800]} (for 1, 10 and 30 minutes)
+#'@param tres2 desired time resolution(s) [s] of the averaged timeseries (scalar or vector), default \code{tres2 = (60,600,1800)} (for 1, 10 and 30 minutes)
 #'@return dict containing lists (one array per desired time interval) of mean, sd (n-1), max, min, median and sum of the timeseries, the averaging time in minutes and the number of averaged values
 #'@export
 #'

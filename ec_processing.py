@@ -124,7 +124,7 @@ def get_amplitude_resolution(ts):
 #'@export
 #'
 #'@examples
-#'ts=c(1,0.1,1e-15,1e-16,1e-17,1e-18,1e-19)
+#'ts=np.array([1,0.1,1e-15,1e-16,1e-17,1e-18,1e-19])
 #'ts=smaller_than_machine_epsilon(ts)
 #'
 def smaller_than_machine_epsilon(vec):
@@ -144,7 +144,7 @@ def smaller_than_machine_epsilon(vec):
 #'@export
 #'
 #'@examples
-#'wind_rotated=rotate_double(4,3,1) #double rotation can be applied instantenously
+#'wind_rotated=rotate_double(4,3,1) #double rotation can be applied instantaneously
 #'
 def rotate_double(u,v,w):
     u=np.asarray(u,dtype=float)
@@ -286,11 +286,10 @@ def Ts2T(Ts,q):
 #'@param v_mean v-wind [m/s] (averaged)
 #'@param cov_uw cov(u,w) [m^2/s^2]
 #'@param cov_vw cov(v,w) [m^2/s^2]
-#'@param cov_wTs cov(Ts,w) [K*m/s] (buoyancy flux)
+#'@param cov_wTs cov(w,Ts) [K*m/s] (buoyancy flux)
 #'@param cov_qw cov(q,w) [kg/kg*m/s] (optional)
 #'@param A constant used in cross-wind correction, default \code{A = 7/8} for CSAT3
 #'@param B constant used in cross-wind correction, default \code{B = 7/8} for CSAT3
-#'@param sos speed of sound [m/s], default \code{sos = csound()} corresponding to 343 m/s
 #'
 #'@return SND correction of sensible heat flux
 #'@export
@@ -347,7 +346,7 @@ def sos2Ts(sos):
 #'
 #'@description Vertical velocity flag according to Mauder et al., 2013: After rotation the vertical velocity should vanish, this flag flags high remaining vertical velocities.
 #'@param w vertical velocity
-#'@param thresholds_w vector containing 2 elements to distinguish between flag=0 and flag=1, as well as flag=1 and flag=2, default: \code{c(0.1,0.15)}
+#'@param thresholds_w sequence containing 2 elements to distinguish between flag=0 and flag=1, as well as flag=1 and flag=2, default: \code{(0.1,0.15)}
 #'
 #'@return vertical velocity flags (0: in full agreement with the criterion ... 2: does not fulfill the criterion)
 #'@export
@@ -406,7 +405,7 @@ def flag_distortion(u,v,dir_blocked,threshold_cr=0.9):
 #'@param w_sd standard deviation of vertical velocity
 #'@param ustar friction velocity
 #'@param zeta stability parameter \code{zeta = z/L}
-#'@param thresholds_most vector containing 2 elements to distinguish between flag=0 and flag=1, as well as flag=1 and flag=2, default: \code{c(0.3,0.8)}
+#'@param thresholds_most sequence containing 2 elements to distinguish between flag=0 and flag=1, as well as flag=1 and flag=2, default: \code{(0.3,0.8)}
 #'
 #'@return integral turbulence characteristics flags (0: in full agreement with the criterion ... 2: does not fulfill the criterion)
 #'@export
@@ -428,19 +427,19 @@ def flag_most(w_sd,ustar,zeta,thresholds_most=[0.3,0.8]):
 
 #' Stationarity Flag
 #'
-#'@description Stationarity Flag according to Foken and Wichura, 1996 based on the assumption that the covariance of two variables (\code{var1} and \code{var2}, one usually representing vertical velocity) calculated for blocks (of length \code{nsub}) does not differ to much from the total covariance
+#'@description Stationarity Flag according to Foken and Wichura, 1996 based on the assumption that the covariance of two variables (\code{var1} and \code{var2}, one usually representing vertical velocity) calculated for blocks (of length \code{nsub}) does not differ too much from the total covariance
 #'@param var1 variable 1 
-#'@param var2 variable 2 (same length as \code{var1}, usually either \code{var1} or \code{var2} represent vertical velocity)
+#'@param var2 variable 2 (same length as \code{var1}, usually either \code{var1} or \code{var2} represents vertical velocity)
 #'@param nsub number of elements used for subsampling (\code{nsub < length(var1)}) 
-#'@param thresholds_stationarity vector containing 2 elements to distinguish between flag=0 and flag=1, as well as flag=1 and flag=2, default: \code{c(0.3,1)}
+#'@param thresholds_stationarity sequence containing 2 elements to distinguish between flag=0 and flag=1, as well as flag=1 and flag=2, default: \code{(0.3,1)}
 #'
 #'@return stationarity flags (0: in full agreement with the criterion ... 2: does not fulfill the criterion)
 #'@export
 #'
 #'@examples
-#'set.seed(5)
-#'ts1=rnorm(30)
-#'ts2=rnorm(30)
+#'rng=np.random.default_rng(5)
+#'ts1=rng.normal(size=30)
+#'ts2=rng.normal(size=30)
 #'flag_stationarity(ts1,ts2,nsub=6)
 #'
 def flag_stationarity(var1, var2, nsub=3000, thresholds_stationarity=(0.3,1)):
@@ -477,7 +476,7 @@ def flag_stationarity(var1, var2, nsub=3000, thresholds_stationarity=(0.3,1)):
 ### fluxes (unit conversion) ###
 #' Converts cov(w,T) to sensible heat flux SH
 #'
-#'@description Converts cov(T,w) to sensible heat flux SH
+#'@description Converts cov(w,T) to sensible heat flux SH
 #'@param cov_wT covariance cov(w,T) [K m/s]
 #'@param rho density of air [kg/m^3] (optional)
 #'
@@ -493,7 +492,7 @@ def cov2sh(cov_wT,rho=None):
 #' Converts cov(w,q) to latent heat flux LH
 #'
 #'@description Converts cov(w,q) to latent heat flux LH
-#'@param cov_wq covariance cov(w,q) [m/s]
+#'@param cov_wq covariance cov(w,q) of the specific humidity [kg/kg*m/s]
 #'@param rho density of air [kg/m^3] (optional)
 #'
 #'@return latent heat flux [W/m^2]
@@ -508,7 +507,7 @@ def cov2lh(cov_wq,rho=None):
 #' Converts cov(co2,w) to CO2 flux
 #'
 #'@description Converts cov(co2,w) to CO2 flux
-#'@param cov_co2w covariance cov(co2,w) [m/s]
+#'@param cov_co2w covariance cov(co2,w) of the CO2 mixing ratio [kg/kg*m/s]
 #'@param rho density of air [kg/m^3] (optional)
 #'
 #'@return CO2 flux [kg/(m^2*s)]
@@ -522,10 +521,11 @@ def cov2cf(cov_co2w,rho=None):
 
 #' Calculates covariance based on pairwise complete obs
 #'
-#'@description calculates covariance by ignoring np.nan
+#'@description calculates the sample covariance (ddof=1) by ignoring pairs with non-finite values
 #'@param x vector, first timeseries
 #'@param y vector, second timeseries
 #'
+#'@return covariance, \code{np.nan} if less than two valid pairs
 def calc_cov_pairwise_complete(x,y):
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
@@ -603,19 +603,22 @@ def calc_ec_fluxes(Ts_mean,u_mean,v_mean,cov_uw,cov_vw,cov_wTs,
 
 #' Shifting two timeseries to match maximum cross-correlation
 #'
-#'@description Shifts two timeseries to match their maximum cross-correlation (can be used e.g. for lag-time correction)
+#'@description Shifts two timeseries to match their maximum (absolute) cross-correlation (can be used e.g. for lag-time correction). A negative lag means that \code{var1} leads \code{var2} (i.e. \code{var2} is delayed), a positive lag means that \code{var2} leads \code{var1}. Only lags with \code{abs(lag) <= maxlag} are considered; if the lengths differ, the shorter series is padded with \code{np.nan}.
 #'@param var1 vector, first timeseries
 #'@param var2 vector, second timeseries
 #'@param maxlag maximum number of lags to be shifted (number of samples, not time), default \code{maxlag=0} (no shift)
-#'@param plot logical, should the cross-correlation be plotted? default \code{plot = FALSE}
-#'@return a list containing the timeseries \code{var1} and \code{var2} after shifting to the maximum cross-correlation and the lag
+#'@param plot logical, should the cross-correlation be plotted (matplotlib)? default \code{plot = False}
+#'@return dictionary with \code{var1_shifted} and \code{var2_shifted} (both of length \code{n+abs(lag)}, padded with \code{np.nan}), the \code{lag} [samples] and \code{maxlag}
 #'@export
 #'
-def shift2maxccf(var1,var2,maxlag=120,plot=False):
+def shift2maxccf(var1,var2,maxlag=0,plot=False):
     var1 = np.asarray(var1, dtype=float)
     var2 = np.asarray(var2, dtype=float)
-    if (len(var1) != len(var2)):
-        raise ValueError("The two timeseries have different lengths.")
+    #equalize lengths of timeseries
+    if len(var1) < len(var2):
+        var1 = np.concatenate([var1, np.full(len(var2)-len(var1), np.nan)])
+    elif len(var2) < len(var1):
+        var2 = np.concatenate([var2, np.full(len(var1)-len(var2), np.nan)])
     notna = np.isfinite(var1) & np.isfinite(var2)
     n=len(var1)
     if notna.sum() < 2:
@@ -643,16 +646,15 @@ def shift2maxccf(var1,var2,maxlag=120,plot=False):
         maxcc = ccf_allowed[max_index]
         lag = int(lags_allowed[max_index])
     #optional plot
-    #if plot:
-    #    import matplotlib.pyplot as plt
-    #    plt.figure(figsize=(8, 4))
-    #    plt.stem(lags, ccf_values, basefmt=" ")
-    #    plt.scatter(lag, maxcc, color="red", s=80, zorder=3)
-    #    plt.xlabel("Lag")
-    #    plt.ylabel("Cross-correlation")
-    #    plt.title("Cross-correlation function")
-    #    plt.show()
-    #    print(f"lag: {lag}; maximum cross-correlation: {maxcc}")
+    if plot:
+        import matplotlib.pyplot as plt
+        plt.figure(figsize=(8, 4))
+        plt.stem(lags_allowed, ccf_allowed)
+        plt.scatter(lag, maxcc, color="red", s=80, zorder=3)
+        plt.xlabel("Lag")
+        plt.ylabel("Cross-correlation")
+        plt.title("Cross-correlation function")
+        plt.show()
     #compare to maxlag
     print(
         f"time lag for maximum absolute cross-correlation: "
